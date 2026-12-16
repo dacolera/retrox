@@ -7,6 +7,8 @@
     {
       "stage_id": "snes_supermetroid_kraid",
       "system": "SNES",
+      "save_state_file": "states/snes_supermetroid_kraid.state",
+      "replay_backup_file": "states/snes_supermetroid_kraid.replay",
       "rules": {
         "win_conditions": [
           {

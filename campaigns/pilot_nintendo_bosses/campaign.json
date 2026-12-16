@@ -7,19 +7,15 @@
     {
       "stage_id": "nes_megaman2_quickman",
       "system": "NES",
+      "rom_sha1": "2ec08f9341003ded125458df8697ca5ef09d2209",
+      "save_state_file": "states/nes_megaman2_quickman.state",
+      "replay_backup_file": "states/nes_megaman2_quickman.replay",
       "narration": {
         "intro_title": "1988: A Velocidade Implacável de Quick Man",
         "intro_text": "Quick Man é o chefe mais rápido de Mega Man 2: salta sem parar e lança bumerangues em arco. Aqui não vale arma especial, nem o Time Stopper que o derruba em segundos. Só o Mega Buster.",
         "victory_text": "Quick Man derrotado no braço.",
         "hint_on_3_deaths": "Dica: mantenha-se nos cantos e atire quando ele tocar o chão."
       },
-      "studio_teleport_hints": [
-        {
-          "address": "0x00BD",
-          "value": 1,
-          "desc": "Stage complete/boss defeated flag"
-        }
-      ],
       "rules": {
         "win_conditions": [
           {
@@ -133,6 +129,8 @@
     {
       "stage_id": "snes_supermetroid_kraid",
       "system": "SNES",
+      "save_state_file": "states/snes_supermetroid_kraid.state",
+      "replay_backup_file": "states/snes_supermetroid_kraid.replay",
       "narration": {
         "intro_title": "1994: O Impacto da Escala no Super Nintendo",
         "intro_text": "Quando Kraid se ergue ocupando duas telas inteiras de altura, o Super Nintendo redefine a escala cinematográfica nos consoles. Vença o gigante de Brinstar.",
@@ -199,6 +197,8 @@
     {
       "stage_id": "n64_mario64_bowser1",
       "system": "N64",
+      "save_state_file": "states/n64_mario64_bowser1.state",
+      "replay_backup_file": "states/n64_mario64_bowser1.replay",
       "narration": {
         "intro_title": "1996: O Primeiro Duelo com Bowser em 3D",
         "intro_text": "Em Super Mario 64, Mario enfrenta Bowser numa arena flutuante: é preciso correr até a cauda, girar e arremessá-lo contra uma das bombas da borda. O desafio: vencer sem perder nenhum ponto de energia.",

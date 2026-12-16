@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -62,6 +63,9 @@ def main(argv=None) -> int:
     p.add_argument("--victory-text")
     p.add_argument("--hint")
     p.add_argument("--time-limit", type=float)
+    p.add_argument("--rom-sha1", help="sha1 da ROM normalizada (quest_baker --hash); acha a ROM pela biblioteca")
+    p.add_argument("--state-dir", default="states",
+                   help="pasta (relativa a campanha) do save state e do replay da etapa; '' para nao gravar caminhos")
     p.add_argument("--append-to", type=Path, help="campaign.json existente (ou novo) para receber a etapa")
     p.add_argument("--campaign-id", help="com --append-to num arquivo novo")
     p.add_argument("--campaign-title", help="com --append-to num arquivo novo")
@@ -114,11 +118,13 @@ def main(argv=None) -> int:
     used = relevant_notes(notes, conv.ra_addresses, include_location=False)
     # Valor exigido pela propria regra (ex.: sala == 11) vira sugestao de teleporte.
     # Condicao depois de ADD_ADDRESS usa offset, nao endereco: nunca vira teleporte.
+    # Condicao T: e o desfecho (chefe derrotado), nao um lugar: tambem nao.
     required = {}
     indirect = False
     for c in conv.rules.get("win_conditions", []):
         if (not indirect and c.get("op") == "EQUALS" and "address" in c and "value" in c
-                and c.get("type") == "UINT8" and "mod" not in c):
+                and c.get("type") == "UINT8" and "mod" not in c
+                and c["address"] not in conv.outcome_addresses):
             required[c["address"]] = c["value"]
         indirect = c.get("flag") == "ADD_ADDRESS"
     hints = []
@@ -143,6 +149,18 @@ def main(argv=None) -> int:
     if args.time_limit:
         conv.rules["time_limit_seconds"] = args.time_limit
     stage = build_stage(system, stage_id, conv, narration=narration or None, ra_source=ra_source, teleport_hints=hints)
+    # Ordem dos campos como no schema: identificacao, conteudo, depois o resto.
+    files = {}
+    if args.rom_sha1:
+        if not re.fullmatch(r"[0-9a-fA-F]{40}", args.rom_sha1):
+            p.error("--rom-sha1: 40 digitos hexadecimais")
+        files["rom_sha1"] = args.rom_sha1.lower()
+    if args.state_dir:
+        files["save_state_file"] = f"{args.state_dir.rstrip('/')}/{stage_id}.state"
+        files["replay_backup_file"] = f"{args.state_dir.rstrip('/')}/{stage_id}.replay"
+    if files:
+        head = {k: stage[k] for k in ("stage_id", "system") if k in stage}
+        stage = {**head, **files, **{k: v for k, v in stage.items() if k not in head}}
     campaign = {"campaign_id": stage_id, "title": title or stage_id, "author": "ra-campaign-generator",
                 "mode": "SEQUENTIAL", "stages": [stage]}
     Campaign.model_validate(campaign)  # nada sai sem passar pelo schema

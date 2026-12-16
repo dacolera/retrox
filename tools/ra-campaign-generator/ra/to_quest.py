@@ -81,6 +81,10 @@ class Conversion:
     rules: Dict
     warnings: List[str] = field(default_factory=list)
     ra_addresses: List[int] = field(default_factory=list)
+    # Enderecos (ja no formato das regras) das condicoes T: (Trigger): o RA
+    # marca com T: o momento da conquista (chefe derrotado, fase concluida).
+    # E o desfecho da etapa, nunca um ponto de partida para teleporte.
+    outcome_addresses: List[str] = field(default_factory=list)
 
 
 def normalize_address(system: str, address: int, nbytes: int = 1) -> int:
@@ -307,6 +311,7 @@ def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
     fail: List[Dict] = []
     pause: List[Dict] = []
     warnings: List[str] = []
+    outcome: List[str] = []
 
     def route(group: List[Condition], target: List[Dict], is_alt: bool) -> bool:
         """Retorna False se o grupo tem uma constante falsa (nunca dispara)."""
@@ -329,6 +334,8 @@ def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
             else:
                 if flag in ("M", "G", "Q"):
                     warnings.append(f"flag {flag}: tratada como condicao comum (progresso ignorado): {chain[-1].text}")
+                if flag == "T" and "address" in converted[-1]:
+                    outcome.append(converted[-1]["address"])
                 target.extend(converted)
         return alive
 
@@ -350,7 +357,8 @@ def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
         rules["fail_conditions"] = fail
     if pause:
         rules["pause_conditions"] = pause
-    return Conversion(rules=rules, warnings=warnings, ra_addresses=_static_addresses(trig))
+    return Conversion(rules=rules, warnings=warnings, ra_addresses=_static_addresses(trig),
+                      outcome_addresses=sorted(set(outcome)))
 
 
 def drop_conditions(trig: Trigger, drop: List[str], used: Optional[set] = None) -> Trigger:
