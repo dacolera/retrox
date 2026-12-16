@@ -21,7 +21,9 @@ e, quando o playtendo está disponível, sobre o Vega (NES) de verdade.
 | `src/quest_engine/memory_watcher` | Regras por quadro com a semântica do rcheevos: comparações, delta/prior, BCD, invert, bits e nibbles, hits, fontes com aritmética, ponteiros, AddHits/SubHits, ResetNextIf, AND/OR_NEXT, grupos alternativos, pausa e locks; não aloca no quadro |
 | `src/quest_engine/campaign` | Loader do `campaign.json` com erros que apontam o campo exato |
 | `src/quest_engine/quest_director` | Máquina de estados Preload → Briefing → ActivePlay → InstantRetry → VictoryTransition → Complete, com pré-carga da etapa seguinte |
-| `quest_run` | Runner headless com script de entradas |
+| `quest_run` | Runner headless com script de entradas; acha as ROMs por `rom_sha1` com `--rom-dir` |
+| `quest_baker` | Refaz os save states a partir dos replays (`--verify` confere bit a bit) e calcula o `rom_sha1` de uma ROM (`--hash`) |
+| `src/quest_engine/rom_library` | Biblioteca de ROMs: pastas do usuário, ROMs soltas ou em `.zip`, com cache em disco |
 | `tools/ra-campaign-generator` | Busca no RA com cache, parser determinístico de MemAddr e leaderboards, filtro de Code Notes, validação por schema |
 | Vulkan, áudio, Studio Mode, ReplayBaker, LLM, TTS | Fase 2 |
 
@@ -36,6 +38,22 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 
 ./build/quest_run campaigns/pilot_dummy/campaign.json --script tests/data/pilot_dummy.inputs
+```
+
+### ROMs, replays e save states
+
+ROMs nunca entram no repositório. A etapa guarda só o `rom_sha1`, e os executáveis procuram nas pastas passadas em `--rom-dir`, inclusive dentro de `.zip`, como na biblioteca do LaunchBox:
+
+- **A busca:** a pasta é varrida recursivamente, e o hash usa a normalização do core (no NES, sem o header iNES). Por isso um dump com ou sem header acha a mesma etapa.
+- **O cache:** a primeira varredura guarda os hashes em `~/.cache/retrox/romlib.tsv`, e as seguintes só recalculam o que mudou. Numa biblioteca com cerca de 1.960 ROMs de NES, a primeira busca levou cerca de 5 s e a seguinte, 0,1 s.
+- **Zips grandes:** de cada zip, só o diretório central é lido. Uma pasta de PS2 com terabytes não pesa na busca.
+
+O save state de uma etapa sai de um **replay**: as entradas desde o power-on, mais os `poke` de teleporte, no mesmo formato dos scripts do `quest_run`. Quando o formato de estado de um core muda, o `quest_baker` refaz os estados; com `--verify`, prova que o estado em disco é exatamente o que o replay produz.
+
+```sh
+./build/quest_baker --hash "roms/nes/Megaman II (U) [!].zip" --system NES   # rom_sha1 para a campanha
+./build/quest_run campanha.json --rom-dir /caminho/das/roms
+./build/quest_baker campanha.json --rom-dir /caminho/das/roms --verify
 
 # Pipeline Python (3.10+)
 cd tools/ra-campaign-generator
@@ -163,10 +181,9 @@ A campanha [`campaigns/pilot_nintendo_bosses`](campaigns/pilot_nintendo_bosses) 
 2. **Studio Mode** (PC):
    - aplicar os `studio_teleport_hints` via `write_mem8`;
    - F5 grava o `initial.state` e o `replay.tas`.
-3. **ReplayBaker:** `quest_baker --rebuild-states` reexecuta os replays headless quando o formato de save state de um core muda.
-4. **Overlay Vulkan, mixer de narração com ducking e preload em thread.** A interface `IQuestPresenter` já entrega os eventos.
-5. **Curadoria e narração por LLM e TTS** sobre a saída do `02_convert_rules.py`. A IA não altera endereços nem lógica.
-6. **Universo Sega:** Saturn (Saton), Model 1, 2 e 3 (Keisho), NAOMI e Dreamcast, pelo mesmo `IRetroCore`.
+3. **Overlay Vulkan, mixer de narração com ducking e preload em thread.** A interface `IQuestPresenter` já entrega os eventos.
+4. **Curadoria e narração por LLM e TTS** sobre a saída do `02_convert_rules.py`. A IA não altera endereços nem lógica.
+5. **Universo Sega:** Saturn (Saton), Model 1, 2 e 3 (Keisho), NAOMI e Dreamcast, pelo mesmo `IRetroCore`.
 
 ## Licença
 

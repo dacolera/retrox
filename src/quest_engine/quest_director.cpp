@@ -35,6 +35,50 @@ bool FileContentProvider::read_file(const std::filesystem::path& path, std::vect
     return true;
 }
 
+bool FileContentProvider::find_rom(SystemType system, const std::string& sha1, const Hasher& hasher,
+                                   std::vector<uint8_t>& out, std::string* where, std::string* error) {
+    if (!library_ || library_->empty()) return IContentProvider::find_rom(system, sha1, hasher, out, where, error);
+    return library_->find(system, sha1, hasher, out, where, error);
+}
+
+bool load_stage_content(const Campaign& campaign, const Stage& stage, const CoreRegistry& registry,
+                        IContentProvider& content, std::vector<uint8_t>& out, std::string* where, std::string* error) {
+    const std::string at = "etapa '" + stage.stage_id + "'";
+    auto hasher = [&registry, &stage](std::span<const uint8_t> data) {
+        std::string h = registry.content_sha1(stage.system, data);
+        // DUMMY nao tem header: o SHA-1 e o do arquivo.
+        if (h.empty() && stage.system == SystemType::DUMMY) h = sha1_hex(data);
+        return h;
+    };
+    std::string read_error;
+    bool loaded = false;
+    if (!stage.rom_file.empty()) {
+        const auto path = campaign.base_dir / stage.rom_file;
+        loaded = content.read_file(path, out, &read_error);
+        if (loaded && where) *where = path.string();
+    }
+    if (!loaded) {
+        if (stage.rom_sha1.empty()) {
+            *error = at + ": " + (stage.rom_file.empty() ? std::string("sem rom_file nem rom_sha1") : read_error);
+            return false;
+        }
+        std::string find_error;
+        if (!content.find_rom(stage.system, stage.rom_sha1, hasher, out, where, &find_error)) {
+            *error = at + ": " + (read_error.empty() ? "" : read_error + "; ") + find_error;
+            return false;
+        }
+        return true;  // a biblioteca ja conferiu o hash
+    }
+    if (!stage.rom_sha1.empty()) {
+        const std::string got = hasher(out);
+        if (!got.empty() && got != stage.rom_sha1) {
+            *error = at + ": rom_sha1 nao confere (esperado " + stage.rom_sha1 + ", arquivo " + got + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
 struct QuestDirector::Prepared {
     size_t stage_index = 0;
     std::unique_ptr<IRetroCore> core;
@@ -85,25 +129,8 @@ bool QuestDirector::prepare(size_t stage_index, std::unique_ptr<Prepared>& out, 
         *error = where + ": nenhum core registrado para " + std::string(system_name(stage.system));
         return false;
     }
-    if (stage.rom_file.empty()) {
-        *error = where + ": rom_file ausente (busca por rom_sha1 numa biblioteca ainda nao existe)";
-        return false;
-    }
     std::vector<uint8_t> rom;
-    if (!content_.read_file(campaign_.base_dir / stage.rom_file, rom, error)) {
-        *error = where + ": " + *error;
-        return false;
-    }
-    if (!stage.rom_sha1.empty()) {
-        // DUMMY nao tem header: o SHA-1 e o do arquivo. Os consoles reais usam
-        // o calculo registrado junto do core (normalizacao do playtendo).
-        std::string got = registry_.content_sha1(stage.system, rom);
-        if (got.empty() && stage.system == SystemType::DUMMY) got = sha1_hex(rom);
-        if (!got.empty() && got != stage.rom_sha1) {
-            *error = where + ": rom_sha1 nao confere (esperado " + stage.rom_sha1 + ", arquivo " + got + ")";
-            return false;
-        }
-    }
+    if (!load_stage_content(campaign_, stage, registry_, content_, rom, nullptr, error)) return false;
     if (!p->core->load_content(rom)) {
         *error = where + ": o core recusou o conteudo " + stage.rom_file;
         return false;

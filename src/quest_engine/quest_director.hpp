@@ -10,7 +10,9 @@
 // junto com a camada de plataforma.
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -18,19 +20,40 @@
 #include "quest_engine/campaign.hpp"
 #include "quest_engine/memory_watcher.hpp"
 #include "quest_engine/presenter.hpp"
+#include "quest_engine/rom_library.hpp"
 
 namespace retrox {
 
 class IContentProvider {
 public:
+    using Hasher = std::function<std::string(std::span<const uint8_t>)>;
     virtual ~IContentProvider() = default;
     virtual bool read_file(const std::filesystem::path& path, std::vector<uint8_t>& out, std::string* error) = 0;
+    // ROM pelo rom_sha1 (biblioteca do usuario). Padrao: nao ha biblioteca.
+    virtual bool find_rom(SystemType /*system*/, const std::string& sha1, const Hasher& /*hasher*/,
+                          std::vector<uint8_t>& /*out*/, std::string* where, std::string* error) {
+        if (where) where->clear();
+        if (error) *error = "ROM com sha1 " + sha1 + " nao encontrada (nenhuma biblioteca de ROMs configurada)";
+        return false;
+    }
 };
 
 class FileContentProvider final : public IContentProvider {
 public:
+    explicit FileContentProvider(RomLibrary* library = nullptr) : library_(library) {}
     bool read_file(const std::filesystem::path& path, std::vector<uint8_t>& out, std::string* error) override;
+    bool find_rom(SystemType system, const std::string& sha1, const Hasher& hasher, std::vector<uint8_t>& out,
+                  std::string* where, std::string* error) override;
+
+private:
+    RomLibrary* library_;
 };
+
+// Carrega a ROM de uma etapa: rom_file (relativo a campanha) quando existe;
+// senao, a biblioteca pelo rom_sha1. Confere o rom_sha1 quando ha calculo
+// registrado para o sistema. where recebe o local de onde veio.
+bool load_stage_content(const Campaign& campaign, const Stage& stage, const CoreRegistry& registry,
+                        IContentProvider& content, std::vector<uint8_t>& out, std::string* where, std::string* error);
 
 struct DirectorConfig {
     uint32_t hint_after_deaths = 3;    // mortes ate mostrar hint_on_3_deaths

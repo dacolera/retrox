@@ -55,21 +55,39 @@ add_library(retrox_quest STATIC
   src/quest_engine/campaign.cpp
   src/quest_engine/quest_director.cpp
   src/quest_engine/sha1.cpp
+  src/quest_engine/input_script.cpp
+  src/quest_engine/rom_library.cpp
 )
 target_link_libraries(retrox_quest PUBLIC retrox_core_abi)
 target_include_directories(retrox_quest SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+# Zip (bibliotecas de ROM como a do LaunchBox). Sem zlib, so ROMs soltas.
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+  target_link_libraries(retrox_quest PRIVATE ZLIB::ZLIB)
+  target_compile_definitions(retrox_quest PRIVATE RETROX_HAVE_ZLIB=1)
+else()
+  message(STATUS "retrox: zlib nao encontrada, biblioteca de ROMs sem suporte a zip")
+endif()
+
+# Registro dos cores desta build, comum aos executaveis.
+add_library(retrox_app STATIC src/app/cores.cpp)
+target_link_libraries(retrox_app PUBLIC retrox_quest retrox_dummy)
+if(TARGET retrox_playtendo)
+  target_link_libraries(retrox_app PUBLIC retrox_playtendo)
+endif()
 
 # ---------------------------------------------------------------- runner headless
 add_executable(quest_run src/main.cpp)
-target_link_libraries(quest_run PRIVATE retrox_quest retrox_dummy)
-if(TARGET retrox_playtendo)
-  target_link_libraries(quest_run PRIVATE retrox_playtendo)
-endif()
+target_link_libraries(quest_run PRIVATE retrox_app)
+
+# ---------------------------------------------------------------- reconstrucao de save states
+add_executable(quest_baker src/baker_main.cpp)
+target_link_libraries(quest_baker PRIVATE retrox_app)
 
 # ---------------------------------------------------------------- testes
 if(RETROX_BUILD_TESTS)
   enable_testing()
-  foreach(t memory_watcher campaign quest_director)
+  foreach(t memory_watcher campaign quest_director rom_library)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE retrox_quest retrox_dummy)
     target_compile_definitions(test_${t} PRIVATE RETROX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -81,6 +99,9 @@ if(RETROX_BUILD_TESTS)
     target_link_libraries(test_playtendo_bridge PRIVATE retrox_quest retrox_playtendo)
     add_test(NAME playtendo_bridge COMMAND test_playtendo_bridge)
   endif()
+
+  add_test(NAME quest_baker_verify
+           COMMAND quest_baker ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/baker/campaign.json --verify)
 
   add_test(NAME quest_run_pilot_dummy
            COMMAND quest_run ${CMAKE_CURRENT_SOURCE_DIR}/campaigns/pilot_dummy/campaign.json

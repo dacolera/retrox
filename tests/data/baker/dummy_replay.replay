@@ -1,0 +1,6 @@
+# replay de teste: entradas desde o power-on e um teleporte (poke)
+3 A
+2 -
+poke 0x15 0x09
+40 B
+1 A+X
