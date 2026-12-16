@@ -1,0 +1,75 @@
+{
+  "campaign_id": "pilot_dummy",
+  "title": "Piloto no Dummy core: tres chefes de mentira",
+  "author": "retrox",
+  "mode": "SEQUENTIAL",
+  "stages": [
+    {
+      "stage_id": "dummy_boss_basico",
+      "system": "DUMMY",
+      "rom_file": "content/stage1.dummy",
+      "rom_sha1": "d7d5fe504e9704fefe4051fee1c104dff3de0543",
+      "narration": {
+        "intro_title": "Etapa 1: o chefe que so apanha",
+        "intro_text": "Cada toque em A tira 1 HP do chefe. Seu HP cai sozinho a cada meio segundo.",
+        "victory_text": "Primeiro chefe derrotado.",
+        "hint_on_3_deaths": "Dica: aperte A repetidas vezes, sem esperar."
+      },
+      "rules": {
+        "win_conditions": [
+          { "address": "0x0010", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "HP do chefe chegou a zero" }
+        ],
+        "fail_conditions": [
+          { "address": "0x0011", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "HP do jogador chegou a zero" }
+        ]
+      }
+    },
+    {
+      "stage_id": "dummy_desafio_puro",
+      "system": "DUMMY",
+      "rom_file": "content/stage2.dummy",
+      "rom_sha1": "dad2380d1f2d280c0dfeebe1532f678eeb056033",
+      "narration": {
+        "intro_title": "Etapa 2: sem arma especial",
+        "intro_text": "A arma especial (X) esta travada em zero. Vença so no braco, com 800 pontos, em ate 20 segundos.",
+        "victory_text": "Desafio puro concluido."
+      },
+      "rules": {
+        "win_conditions": [
+          { "address": "0x0010", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "HP do chefe chegou a zero" },
+          { "address": "0x0020", "type": "UINT16_LE", "op": "GREATER_EQ", "value": 800, "desc": "Pontuacao minima" }
+        ],
+        "fail_conditions": [
+          { "address": "0x0011", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "HP do jogador chegou a zero" }
+        ],
+        "memory_locks": [
+          { "address": "0x0014", "value": 0, "desc": "Energia da arma especial travada em zero" }
+        ],
+        "time_limit_seconds": 20
+      }
+    },
+    {
+      "stage_id": "dummy_sem_dano",
+      "system": "DUMMY",
+      "rom_file": "content/stage3.dummy",
+      "rom_sha1": "455ffee0b5a8f30c376ed5ba9c69c828fb1bd5d8",
+      "narration": {
+        "intro_title": "Etapa 3: sem levar dano",
+        "intro_text": "Qualquer perda de HP reinicia a luta. O chefe precisa ficar no chao por dois quadros.",
+        "victory_text": "Vitoria perfeita."
+      },
+      "studio_teleport_hints": [
+        { "address": "0x0000", "value": 3, "desc": "Sala do terceiro chefe" }
+      ],
+      "rules": {
+        "win_conditions": [
+          { "address": "0x0000", "type": "UINT8", "op": "EQUALS", "value": 3, "desc": "Na sala certa" },
+          { "address": "0x0010", "type": "UINT8", "op": "EQUALS", "value": 0, "hits": 2, "desc": "Chefe no chao por 2 quadros" }
+        ],
+        "fail_conditions": [
+          { "address": "0x0011", "type": "UINT8", "op": "DECREASED", "desc": "Jogador levou dano" }
+        ]
+      }
+    }
+  ]
+}
