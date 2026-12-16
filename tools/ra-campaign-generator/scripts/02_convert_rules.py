@@ -9,6 +9,14 @@ Exemplos:
   python scripts/02_convert_rules.py --system SNES --memaddr '0xH079B=11_0x0F8C=0_d0x0F8C>0'
   python scripts/02_convert_rules.py --bundle cache_ra/games/123/bundle.json --achievement 4567
   python scripts/02_convert_rules.py --bundle cache_ra/games/123/bundle.json --leaderboard 89 --out etapa.json
+
+Curadoria deterministica (fica registrada em ra_source.curation):
+  --drop-ra TEXTO      tira a condicao logica que contem esse trecho RA exato
+                       (ex.: a transicao de tela que nao acontece num save state)
+  --extra-fail RA      acrescenta falha escrita em sintaxe RA (ex.: '0x 09c2=0')
+Narracao e montagem:
+  --intro-title/--intro-text/--victory-text/--hint/--time-limit
+  --append-to campanha.json  acrescenta (ou substitui pelo stage_id) a etapa
 """
 from __future__ import annotations
 
@@ -47,6 +55,16 @@ def main(argv=None) -> int:
     p.add_argument("--leaderboard", type=int)
     p.add_argument("--stage-id")
     p.add_argument("--out", type=Path, help="grava uma campanha de uma etapa")
+    p.add_argument("--drop-ra", action="append", default=[], metavar="TEXTO")
+    p.add_argument("--extra-fail", action="append", default=[], metavar="RA")
+    p.add_argument("--intro-title")
+    p.add_argument("--intro-text")
+    p.add_argument("--victory-text")
+    p.add_argument("--hint")
+    p.add_argument("--time-limit", type=float)
+    p.add_argument("--append-to", type=Path, help="campaign.json existente (ou novo) para receber a etapa")
+    p.add_argument("--campaign-id", help="com --append-to num arquivo novo")
+    p.add_argument("--campaign-title", help="com --append-to num arquivo novo")
     args = p.parse_args(argv)
 
     notes = []
@@ -57,6 +75,8 @@ def main(argv=None) -> int:
         system = bundle["system"]
         notes = parse_notes([{"Address": n["address"], "Note": n["note"]} for n in bundle.get("code_notes", [])])
         ra_source = {"game_id": bundle["game"].get("ID"), "game_title": bundle["game"].get("Title")}
+        if bundle.get("known_md5"):
+            ra_source["rom_md5"] = bundle["known_md5"]
         if args.achievement:
             ach = next((a for a in bundle["achievements"] if a["id"] == args.achievement), None)
             if not ach:
@@ -85,7 +105,8 @@ def main(argv=None) -> int:
             p.error("informe --memaddr ou --leaderboard-mem")
 
     try:
-        conv = memaddr_to_rules(system, mem) if kind == "achievement" else leaderboard_to_rules(system, mem)
+        convert = memaddr_to_rules if kind == "achievement" else leaderboard_to_rules
+        conv = convert(system, mem, drop=args.drop_ra, extra_fail=args.extra_fail)
     except (MemAddrError, UnsupportedError) as e:
         print(f"nao convertido: {e}", file=sys.stderr)
         return 1
@@ -108,11 +129,39 @@ def main(argv=None) -> int:
             hints.append({"address": addr, "value": required[addr], "desc": n.first_line})
 
     stage_id = args.stage_id or f"{system.lower()}_{slug(title or 'etapa')}"
-    narration = {"intro_title": title} if title else None
-    stage = build_stage(system, stage_id, conv, narration=narration, ra_source=ra_source, teleport_hints=hints)
+    if args.drop_ra or args.extra_fail:
+        ra_source["curation"] = {"dropped": args.drop_ra, "extra_fail": args.extra_fail}
+    narration = {}
+    for key, value in (("intro_title", args.intro_title or title), ("intro_text", args.intro_text),
+                       ("victory_text", args.victory_text), ("hint_on_3_deaths", args.hint)):
+        if value:
+            narration[key] = value
+    if args.time_limit:
+        conv.rules["time_limit_seconds"] = args.time_limit
+    stage = build_stage(system, stage_id, conv, narration=narration or None, ra_source=ra_source, teleport_hints=hints)
     campaign = {"campaign_id": stage_id, "title": title or stage_id, "author": "ra-campaign-generator",
                 "mode": "SEQUENTIAL", "stages": [stage]}
     Campaign.model_validate(campaign)  # nada sai sem passar pelo schema
+
+    if args.append_to:
+        if args.append_to.exists():
+            target = json.loads(args.append_to.read_text(encoding="utf-8"))
+        else:
+            if not (args.campaign_id and args.campaign_title):
+                p.error("arquivo novo: informe --campaign-id e --campaign-title")
+            target = {"campaign_id": args.campaign_id, "title": args.campaign_title,
+                      "author": "ra-campaign-generator", "mode": "SEQUENTIAL", "stages": []}
+        stages = [s for s in target["stages"] if s["stage_id"] != stage_id]
+        replaced = len(stages) != len(target["stages"])
+        index = next((i for i, s in enumerate(target["stages"]) if s["stage_id"] == stage_id), len(stages))
+        stages.insert(index, stage)
+        target["stages"] = stages
+        Campaign.model_validate(target)
+        args.append_to.write_text(json.dumps(target, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"{'substituida' if replaced else 'acrescentada'}: {stage_id} em {args.append_to}")
+        for w in conv.warnings:
+            print(f"aviso: {w}", file=sys.stderr)
+        return 0
 
     text = json.dumps(campaign if args.out else stage, ensure_ascii=False, indent=2)
     if args.out:

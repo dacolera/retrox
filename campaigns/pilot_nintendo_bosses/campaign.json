@@ -1,64 +1,280 @@
 {
   "campaign_id": "pilot_evolution_of_bosses",
   "title": "A Evolução dos Chefes: Dos 8 aos 64 Bits",
-  "author": "retrox",
+  "author": "ra-campaign-generator",
   "mode": "SEQUENTIAL",
   "stages": [
     {
       "stage_id": "nes_megaman2_quickman",
       "system": "NES",
-      "save_state_file": "states/nes_mm2_quickman.state",
-      "replay_backup_file": "replays/nes_mm2_quickman.tas",
       "narration": {
-        "intro_audio": "audio/01_quickman_intro.ogg",
         "intro_title": "1988: A Velocidade Implacável de Quick Man",
-        "intro_text": "Após sobreviver aos lasers mortais da fase, você enfrenta Quick Man sem usar o Flash Stopper. Observe o padrão de saltos e reaja rápido.",
-        "victory_audio": "audio/01_quickman_win.ogg",
-        "hint_on_3_deaths": "Dica: Mantenha-se nos cantos e atire apenas quando ele tocar o chão."
+        "intro_text": "Quick Man é o chefe mais rápido de Mega Man 2: salta sem parar e lança bumerangues em arco. Aqui não vale arma especial, nem o Time Stopper que o derruba em segundos. Só o Mega Buster.",
+        "victory_text": "Quick Man derrotado no braço.",
+        "hint_on_3_deaths": "Dica: mantenha-se nos cantos e atire quando ele tocar o chão."
       },
+      "studio_teleport_hints": [
+        {
+          "address": "0x00BD",
+          "value": 1,
+          "desc": "Stage complete/boss defeated flag"
+        }
+      ],
       "rules": {
         "win_conditions": [
-          { "address": "0x00B0", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): HP do Quick Man chegou a zero" }
+          {
+            "address": "0x00BD",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 1,
+            "desc": "RA: T:0xH00bd=1"
+          }
         ],
         "fail_conditions": [
-          { "address": "0x00A8", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): HP do Mega Man chegou a zero" }
+          {
+            "address": "0x0020",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 0,
+            "desc": "RA: R:0xH0020=0"
+          },
+          {
+            "address": "0x002A",
+            "type": "UINT8",
+            "op": "NOT_EQUALS",
+            "value": 4,
+            "desc": "RA: R:0xH002a!=4"
+          },
+          {
+            "address": "0x009C",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:0xH009c<d0xH009c"
+          },
+          {
+            "address": "0x009D",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:0xH009d<d0xH009d"
+          },
+          {
+            "address": "0x009E",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:0xH009e<d0xH009e"
+          },
+          {
+            "address": "0x00A1",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:0xH00a1<d0xH00a1"
+          },
+          {
+            "address": "0x00A3",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:0xH00a3<d0xH00a3"
+          },
+          {
+            "address": "0x00AC",
+            "type": "UINT8",
+            "op": "INCREASED",
+            "desc": "RA: R:0xH00ac>d0xH00ac"
+          },
+          {
+            "address": "0x00A8",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:0xH00a8<d0xH00a8"
+          },
+          {
+            "address": "0x0023",
+            "type": "BIT1",
+            "op": "INCREASED",
+            "flag": "AND_NEXT",
+            "desc": "RA: N:0xN0023>d0xN0023"
+          },
+          {
+            "address": "0x00A9",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 3,
+            "desc": "RA: R:0xH00a9=3"
+          },
+          {
+            "address": "0x00AC",
+            "type": "UINT8",
+            "op": "INCREASED",
+            "desc": "RA: R:0xH00ac>d0xH00ac"
+          }
         ],
-        "memory_locks": [
-          { "address": "0x009C", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): energia do Time Stopper" }
+        "time_limit_seconds": 90.0
+      },
+      "ra_source": {
+        "game_id": 1451,
+        "game_title": "Mega Man 2",
+        "rom_md5": [
+          "0527a0ee512f69e08b8db6dc97964632",
+          "770d55a19ae91dcaa9560d6aa7321737",
+          "c812425deedcd5791125d25a1ef0a52e",
+          "d76e9a94aebba887a6fcd1da3375f48d"
         ],
-        "time_limit_seconds": 90
+        "achievement_id": 36866,
+        "achievement_title": "You Are Quick, but I'm Faster!",
+        "mem_addr": "R:0xH0020=0_N:d0xH0020=22_0xH0020=23.1._T:0xH00bd=1_R:0xH002a!=4_R:0xH009c<d0xH009c_R:0xH009d<d0xH009d_R:0xH009e<d0xH009e_R:0xH00a1<d0xH00a1_R:0xH00a3<d0xH00a3_R:0xH00ac>d0xH00ac_R:0xH00a8<d0xH00a8_N:0xN0023>d0xN0023_R:0xH00a9=3_R:0xH00ac>d0xH00ac",
+        "curation": {
+          "dropped": [
+            "0xH0020=23.1."
+          ],
+          "extra_fail": []
+        }
       }
     },
     {
       "stage_id": "snes_supermetroid_kraid",
       "system": "SNES",
-      "save_state_file": "states/snes_sm_kraid.state",
       "narration": {
-        "intro_audio": "audio/02_kraid_intro.ogg",
         "intro_title": "1994: O Impacto da Escala no Super Nintendo",
-        "intro_text": "Quando Kraid se ergue ocupando duas telas inteiras de altura, o SNES redefine a escala cinematográfica nos consoles.",
-        "victory_audio": "audio/02_kraid_win.ogg"
+        "intro_text": "Quando Kraid se ergue ocupando duas telas inteiras de altura, o Super Nintendo redefine a escala cinematográfica nos consoles. Vença o gigante de Brinstar.",
+        "victory_text": "Kraid caiu.",
+        "hint_on_3_deaths": "Dica: atire na boca quando ela abrir e desvie das garras que ele dispara da barriga."
       },
       "rules": {
         "win_conditions": [
-          { "address": "0x7E0F8C", "type": "UINT16_LE", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): HP do Kraid" }
+          {
+            "address": "0x7ED829",
+            "type": "BIT0",
+            "op": "EQUALS",
+            "value": 1,
+            "desc": "RA: 0xM00d829=1"
+          }
+        ],
+        "pause_conditions": [
+          {
+            "address": "0x7ECD65",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 0,
+            "desc": "RA: P:0xH00cd65=0"
+          },
+          {
+            "address": "0x7E0A28",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 0,
+            "desc": "RA: P:0xH000a28=0"
+          }
         ],
         "fail_conditions": [
-          { "address": "0x7E09C2", "type": "UINT16_LE", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): energia da Samus" }
+          {
+            "address": "0x7E09C2",
+            "type": "UINT16_LE",
+            "op": "EQUALS",
+            "value": 0,
+            "desc": "curadoria: 0x 09c2=0"
+          }
         ]
+      },
+      "ra_source": {
+        "game_id": 236,
+        "game_title": "Super Metroid",
+        "rom_md5": [
+          "21f3e98df4780ee1c667b84e57d88675",
+          "79a6560441cb7045e514ef71875b1fc7",
+          "82094ca2db9d6e78c91c88d31d7c0d06"
+        ],
+        "achievement_id": 1834,
+        "achievement_title": "Kraid Raid",
+        "mem_addr": "0xM00d829=1_P:0xH00cd65=0_P:0xH000a28=0_R:0x000000=21845",
+        "curation": {
+          "dropped": [
+            "R:0x000000=21845"
+          ],
+          "extra_fail": [
+            "0x 09c2=0"
+          ]
+        }
       }
     },
     {
-      "stage_id": "n64_placeholder_boss",
+      "stage_id": "n64_mario64_bowser1",
       "system": "N64",
       "narration": {
-        "intro_title": "Etapa N64 ainda sem jogo escolhido",
-        "intro_text": "Esta etapa sera gerada pelo pipeline do RetroAchievements quando o core Pandora expuser a RDRAM."
+        "intro_title": "1996: O Primeiro Duelo com Bowser em 3D",
+        "intro_text": "Em Super Mario 64, Mario enfrenta Bowser numa arena flutuante: é preciso correr até a cauda, girar e arremessá-lo contra uma das bombas da borda. O desafio: vencer sem perder nenhum ponto de energia.",
+        "victory_text": "Bowser arremessado. Primeira chave conquistada.",
+        "hint_on_3_deaths": "Dica: dê a volta por trás dele, agarre a cauda e solte quando ele apontar para uma bomba."
       },
+      "studio_teleport_hints": [
+        {
+          "address": "0x0032DDF9",
+          "value": 30,
+          "desc": "Current Map ID"
+        }
+      ],
       "rules": {
         "win_conditions": [
-          { "address": "0x00000000", "type": "UINT32_BE", "op": "EQUALS", "value": 0, "desc": "PLACEHOLDER: substituir pela regra gerada" }
+          {
+            "address": "0x0032DDF9",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 17,
+            "flag": "OR_NEXT",
+            "desc": "RA: O:0xH32ddfa=17"
+          },
+          {
+            "address": "0x0032DDF9",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 30,
+            "desc": "RA: 0xH32ddfa=30"
+          },
+          {
+            "address": "0x0033B17E",
+            "type": "UINT16_BE",
+            "op": "EQUALS",
+            "value": 4866,
+            "desc": "RA: T:0x 33b17c=4866"
+          }
+        ],
+        "fail_conditions": [
+          {
+            "address": "0x0033B21E",
+            "type": "UINT8",
+            "op": "DECREASED",
+            "desc": "RA: R:d0xH33b21d>0xH33b21d"
+          },
+          {
+            "address": "0x0032DDF9",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 6,
+            "desc": "RA: R:0xH32ddfa=6"
+          }
         ]
+      },
+      "ra_source": {
+        "game_id": 10003,
+        "game_title": "Super Mario 64",
+        "rom_md5": [
+          "20b854b239203baf6c961b850a4a51a2",
+          "2a99df604b735dbaaa8432a630748f2b",
+          "3e79210c475cd690d26416d8307e700f",
+          "597204ee766b93c1ae33b7fc0739e170",
+          "987c3939b2644bbb760d4047223023bb",
+          "a76140cfbf98148ec5bcae1f5de26b8c",
+          "b09b5785d32acb192d283b07594d3ab7",
+          "e51a6ff9b2dbbd216158cacff35eb215"
+        ],
+        "achievement_id": 48704,
+        "achievement_title": "Flawless Victory - Round 1",
+        "mem_addr": "O:0xH32ddfa=17_0xH32ddfa=30_R:d0xH33b21d>0xH33b21d_T:0x 33b17c=4866_R:0xH32ddfa=6_d0xH32ddfa=6.1.",
+        "curation": {
+          "dropped": [
+            "d0xH32ddfa=6.1."
+          ],
+          "extra_fail": []
+        }
       }
     }
   ]

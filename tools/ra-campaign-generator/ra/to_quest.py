@@ -54,6 +54,8 @@ CMP_TO_OP = {
     ">=": "GREATER_EQ",
 }
 DELTA_SUGAR = {"!=": "CHANGED", ">": "INCREASED", "<": "DECREASED"}
+# Forma invertida do RA: "d0xH10>0xH10" = o valor anterior era maior = DECREASED.
+DELTA_SUGAR_REVERSED = {"!=": "CHANGED", ">": "DECREASED", "<": "INCREASED"}
 CHAIN_FLAGS = {"A": "ADD_SOURCE", "B": "SUB_SOURCE", "N": "AND_NEXT", "O": "OR_NEXT"}
 WIN_FLAGS = {None, "T", "M", "G", "Q"}
 UNSUPPORTED_FLAGS = {
@@ -197,8 +199,15 @@ def convert_condition(system: str, c: Condition, flag_out: Optional[str]) -> Dic
             lhs.is_mem and lhs.modifier is None and rhs.is_mem and rhs.modifier == "delta"
             and rhs.address == lhs.address and rhs.size == lhs.size and c.op in DELTA_SUGAR
         )
+        reversed_sugar = (
+            lhs.is_mem and lhs.modifier == "delta" and rhs.is_mem and rhs.modifier is None
+            and rhs.address == lhs.address and rhs.size == lhs.size and c.op in DELTA_SUGAR_REVERSED
+        )
         if sugar:
             out["op"] = DELTA_SUGAR[c.op]
+        elif reversed_sugar:
+            out.pop("mod", None)  # o lado esquerdo vira o valor atual
+            out["op"] = DELTA_SUGAR_REVERSED[c.op]
         else:
             out["op"] = CMP_TO_OP[c.op]
             if rhs.is_mem:
@@ -289,8 +298,62 @@ def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
     return Conversion(rules=rules, warnings=warnings, ra_addresses=addrs)
 
 
-def memaddr_to_rules(system: str, memaddr: str) -> Conversion:
-    return trigger_to_rules(system, parse_trigger(memaddr))
+def drop_conditions(trig: Trigger, drop: List[str], used: Optional[set] = None) -> Trigger:
+    """Curadoria: tira do trigger as condicoes logicas que contem algum texto RA de `drop`.
+
+    A cadeia inteira (A:/B:/N:/O: + condicao final) sai junto, para nao deixar
+    encadeamento pela metade. `used` acumula os textos que acharam alvo.
+    """
+    wanted = set(drop)
+
+    def keep(group: List[Condition]) -> List[Condition]:
+        out: List[Condition] = []
+        for chain, _flag in _units(group):
+            hit = {c.text for c in chain} & wanted
+            if hit:
+                if used is not None:
+                    used.update(hit)
+                continue
+            out.extend(chain)
+        return out
+
+    return Trigger(core=keep(trig.core), alts=[keep(g) for g in trig.alts])
+
+
+def _check_drops(drop: List[str], used: set) -> None:
+    missing = [d for d in drop if d not in used]
+    if missing:
+        raise UnsupportedError("--drop-ra sem alvo (o texto precisa ser igual ao da condicao RA): " + ", ".join(missing))
+
+
+def extra_fail_conditions(system: str, texts: List[str]) -> List[Dict]:
+    """Curadoria: falhas extras escritas em sintaxe RA (ex.: '0x 09c2=0'), pelo mesmo conversor."""
+    out: List[Dict] = []
+    for text in texts:
+        trig = parse_trigger(text)
+        if trig.alts:
+            raise UnsupportedError(f"falha extra nao aceita grupos alternativos: {text}")
+        for chain, flag in _units(trig.core):
+            if flag not in (None, "R"):
+                raise UnsupportedError(f"falha extra com flag {flag} nao suportada: {text}")
+            converted = _convert_unit(system, chain)
+            for c in converted:
+                c["desc"] = c["desc"].replace("RA: ", "curadoria: ", 1)
+            out.extend(converted)
+    return out
+
+
+def memaddr_to_rules(system: str, memaddr: str, drop: Optional[List[str]] = None,
+                     extra_fail: Optional[List[str]] = None) -> Conversion:
+    trig = parse_trigger(memaddr)
+    if drop:
+        used: set = set()
+        trig = drop_conditions(trig, drop, used)
+        _check_drops(drop, used)
+    conv = trigger_to_rules(system, trig)
+    if extra_fail:
+        conv.rules["fail_conditions"] = conv.rules.get("fail_conditions", []) + extra_fail_conditions(system, extra_fail)
+    return conv
 
 
 def _and_chain(system: str, groups: List[List[Condition]]) -> Optional[List[Dict]]:
@@ -318,9 +381,15 @@ def _and_chain(system: str, groups: List[List[Condition]]) -> Optional[List[Dict
     return out
 
 
-def leaderboard_to_rules(system: str, mem: str) -> Conversion:
+def leaderboard_to_rules(system: str, mem: str, drop: Optional[List[str]] = None,
+                         extra_fail: Optional[List[str]] = None) -> Conversion:
     """Leaderboard: SUB vira vitoria, CAN vira falha e STA vai para ra_source (inicio da cena)."""
     lb = parse_leaderboard(mem)
+    if drop:
+        used: set = set()
+        lb.submit = drop_conditions(lb.submit, drop, used)
+        lb.cancel = drop_conditions(lb.cancel, drop, used)
+        _check_drops(drop, used)
     conv = trigger_to_rules(system, lb.submit)
     fail = list(conv.rules.get("fail_conditions", []))
     can_groups = [lb.cancel.core] if not lb.cancel.alts else [lb.cancel.core + alt for alt in lb.cancel.alts]
@@ -331,6 +400,8 @@ def leaderboard_to_rules(system: str, mem: str) -> Conversion:
         if not chain:
             raise UnsupportedError("CAN sempre verdadeiro: a etapa falharia no primeiro quadro")
         fail.extend(chain)
+    if extra_fail:
+        fail.extend(extra_fail_conditions(system, extra_fail))
     if fail:
         conv.rules["fail_conditions"] = fail
     return conv
