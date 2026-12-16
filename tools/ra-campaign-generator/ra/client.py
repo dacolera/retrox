@@ -9,8 +9,13 @@ Endpoints usados:
   - Web API (documentada, chave y=):  API_GetGameList, API_GetGameExtended,
     API_GetGameLeaderboards, API_GetGameHashes.
   - Connect (cliente de emulador, nao documentada na API Web): dorequest.php
-    r=codenotes2 (Code Notes) e r=patch (logica de conquistas e leaderboards,
-    pede usuario + token).
+    r=codenotes2 (Code Notes, sem login), r=login2 (troca senha por token) e
+    r=patch (logica de conquistas e leaderboards, pede usuario + token).
+    Vai por POST para senha e token nao aparecerem em URL.
+
+Spike de 16/12/2026 (Super Metroid, id 236): a API Web devolve MemAddr e
+RichPresencePatch como hash MD5 em todas as conquistas, e os leaderboards sem
+STA/CAN/SUB/VAL. A logica so sai do r=patch.
 """
 from __future__ import annotations
 
@@ -88,14 +93,18 @@ class RAClient:
         tmp.replace(path)
 
     # ------------------------------------------------------------------ HTTP
-    def _get(self, url: str, params: Dict[str, Any]) -> Any:
+    def _get(self, url: str, params: Dict[str, Any], post: bool = False) -> Any:
         wait = self.min_interval - (self.clock() - self._last_request)
         if wait > 0:
             self.sleep(wait)
         self._last_request = self.clock()
         self.requests_made += 1
+        headers = {"User-Agent": USER_AGENT}
         try:
-            resp = self.session.get(url, params=params, headers={"User-Agent": USER_AGENT}, timeout=30)
+            if post:
+                resp = self.session.post(url, data=params, headers=headers, timeout=30)
+            else:
+                resp = self.session.get(url, params=params, headers=headers, timeout=30)
         except requests.RequestException as e:
             raise RAError(_scrub(f"falha de rede em {url}: {e}")) from None
         if resp.status_code != 200:
@@ -122,7 +131,7 @@ class RAClient:
         cached = self._cached(key, ttl)
         if cached is not None:
             return cached
-        data = self._get(CONNECT, params)
+        data = self._get(CONNECT, params, post=True)
         if isinstance(data, dict) and data.get("Success") is False:
             raise RAError(_scrub(f"dorequest {params.get('r')}: {data.get('Error') or data}"))
         self._store(key, data)
@@ -152,7 +161,16 @@ class RAClient:
     def code_notes(self, game_id: int) -> Any:
         return self._connect(f"games/{game_id}/code_notes", TTL["code_notes"], r="codenotes2", g=game_id)
 
+    def login(self, password: str) -> None:
+        """Troca a senha por um token de cliente. O token fica so em memoria."""
+        if not self.user:
+            raise RAError("login precisa de RA_USER")
+        data = self._get(CONNECT, {"r": "login2", "u": self.user, "p": password}, post=True)
+        if not isinstance(data, dict) or not data.get("Success") or not data.get("Token"):
+            raise RAError(_scrub(f"login recusado: {data.get('Error') if isinstance(data, dict) else data}"))
+        self.token = data["Token"]
+
     def patch(self, game_id: int) -> Any:
         if not (self.user and self.token):
-            raise RAError("--patch precisa de RA_USER e RA_TOKEN (token de login do cliente RA)")
+            raise RAError("--patch precisa de RA_USER e RA_TOKEN ou RA_PASSWORD")
         return self._connect(f"games/{game_id}/patch", TTL["patch"], r="patch", g=game_id, u=self.user, t=self.token)

@@ -3,11 +3,16 @@
 
 Uso:
   RA_API_KEY=... python scripts/01_fetch_ra_data.py --rom jogo.sfc --system SNES [--code-notes] [--patch]
+  RA_API_KEY=... python scripts/01_fetch_ra_data.py --game-id 236 --system SNES --code-notes
+
+A API Web devolve MemAddr como hash (confirmado em 16/12/2026): para ter a
+logica das conquistas e dos leaderboards, use --patch.
 
 Variaveis de ambiente:
   RA_API_KEY  chave da API Web (retroachievements.org/controlpanel.php), obrigatoria
   RA_USER     usuario RA (opcional na API Web; obrigatorio com --patch)
-  RA_TOKEN    token de login do cliente RA (so para --patch)
+  RA_TOKEN    token de login do cliente RA (para --patch), ou
+  RA_PASSWORD senha da conta RA: o script faz login e guarda o token so em memoria
 
 Saida: <cache>/games/<id>/bundle.json com metadados, conquistas, leaderboards,
 Code Notes e Rich Presence, mais um relatorio do que veio (spike da API).
@@ -37,6 +42,7 @@ def looks_like_logic(mem: str) -> bool:
 
 
 def build_bundle(client: RAClient, system: str, game: dict, hashes, want_notes: bool, want_patch: bool) -> dict:
+    """hashes pode ser None quando o jogo veio por --game-id sem ROM."""
     game_id = int(game["ID"])
     extended = client.game_extended(game_id)
     leaderboards = client.game_leaderboards(game_id)
@@ -94,15 +100,20 @@ def build_bundle(client: RAClient, system: str, game: dict, hashes, want_notes: 
         report.append(f"codenotes2: {len(notes)} notas, {len(location_candidates(notes))} parecem fase/sala/chefe")
 
     known = [h.get("MD5", "").lower() for h in (client.game_hashes(game_id).get("Results") or [])]
-    if hashes.md5 not in known:
+    if hashes is None:
+        report.append(f"sem ROM: {len(known)} hash(es) aceito(s) pelo RA")
+    elif hashes.md5 not in known:
         report.append("AVISO: o MD5 calculado nao esta em API_GetGameHashes (normalizacao divergente?)")
+    if achievements and not any(looks_like_logic(a["mem_addr"]) for a in achievements):
+        report.append("a API Web so trouxe hashes de MemAddr: rode com --patch para ter a logica")
 
     return {
         "system": system,
         "console_id": RA_CONSOLE_IDS[system],
         "game": {k: extended.get(k) for k in ("ID", "Title", "ConsoleName", "Publisher", "Developer", "Genre", "Released")},
-        "md5": hashes.md5,
-        "sha1": hashes.sha1,
+        "md5": hashes.md5 if hashes else None,
+        "sha1": hashes.sha1 if hashes else None,
+        "known_md5": known,
         "achievements": achievements,
         "leaderboards": lbs,
         "code_notes": [{"address": f"0x{n.address:06X}", "size": n.size, "note": n.note} for n in notes],
@@ -113,7 +124,7 @@ def build_bundle(client: RAClient, system: str, game: dict, hashes, want_notes: 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--rom", required=True, type=Path)
+    p.add_argument("--rom", type=Path, help="ROM para achar o jogo pelo MD5 (ou use --game-id)")
     p.add_argument("--system", required=True, choices=sorted(RA_CONSOLE_IDS))
     p.add_argument("--game-id", type=int, help="pula a busca por MD5")
     p.add_argument("--code-notes", action="store_true", help="baixa as Code Notes (dorequest codenotes2)")
@@ -122,8 +133,11 @@ def main(argv=None) -> int:
     p.add_argument("--refresh", action="store_true", help="ignora o cache")
     args = p.parse_args(argv)
 
-    hashes = rom_hashes(args.system, args.rom.read_bytes())
-    print(f"MD5 (RA): {hashes.md5}\nSHA-1 (playtendo): {hashes.sha1}")
+    if not args.rom and not args.game_id:
+        p.error("informe --rom ou --game-id")
+    hashes = rom_hashes(args.system, args.rom.read_bytes()) if args.rom else None
+    if hashes:
+        print(f"MD5 (RA): {hashes.md5}\nSHA-1 (playtendo): {hashes.sha1}")
     client = RAClient(
         args.cache_dir,
         api_key=os.environ.get("RA_API_KEY"),
@@ -132,6 +146,8 @@ def main(argv=None) -> int:
         refresh=args.refresh,
     )
     try:
+        if args.patch and not client.token and os.environ.get("RA_PASSWORD"):
+            client.login(os.environ["RA_PASSWORD"])
         if args.game_id:
             game = {"ID": args.game_id}
         else:

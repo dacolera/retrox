@@ -19,6 +19,7 @@ class FakeSession:
     def __init__(self, routes):
         self.routes = routes
         self.calls = []
+        self.posts = []
 
     def get(self, url, params=None, headers=None, timeout=None):
         self.calls.append((url, dict(params or {}), headers))
@@ -27,6 +28,10 @@ class FakeSession:
             key = "r=" + params["r"]
         data = self.routes[key]
         return data if isinstance(data, FakeResponse) else FakeResponse(data)
+
+    def post(self, url, data=None, headers=None, timeout=None):
+        self.posts.append((url, dict(data or {})))
+        return self.get(url, params=data, headers=headers, timeout=timeout)
 
 
 class FakeClock:
@@ -104,3 +109,29 @@ def test_connect_endpoints(tmp_path):
     with pytest.raises(RAError) as e:
         client.patch(10)
     assert "token invalido" in str(e.value)
+
+
+def test_login_keeps_token_in_memory_only(tmp_path):
+    client, session, _ = make(tmp_path, {"r=login2": {"Success": True, "Token": "TOKENXYZ"},
+                                         "r=patch": {"Success": True, "PatchData": {"ID": 10}}})
+    with pytest.raises(RAError):
+        client.login("senha")  # sem usuario
+    client.user = "fulano"
+    client.login("SENHA987")
+    assert client.token == "TOKENXYZ"
+    assert client.patch(10)["PatchData"]["ID"] == 10
+    # Senha e token vao no corpo do POST, nunca na URL nem no disco.
+    assert all("SENHA987" not in url and "TOKENXYZ" not in url for url, _ in session.posts)
+    assert session.posts[0][1]["p"] == "SENHA987"
+    for f in tmp_path.rglob("*"):
+        if f.is_file():
+            text = f.read_text()
+            assert "SENHA987" not in text and "TOKENXYZ" not in text
+
+
+def test_login_refused(tmp_path):
+    client, _, _ = make(tmp_path, {"r=login2": {"Success": False, "Error": "Invalid user/password"}})
+    client.user = "fulano"
+    with pytest.raises(RAError) as e:
+        client.login("errada")
+    assert "errada" not in str(e.value)

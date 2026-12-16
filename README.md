@@ -72,8 +72,8 @@ Verificado em 16/12/2026 na documentação oficial e com requisições reais:
 | Metadados, lista de conquistas, Rich Presence | `API_GetGameExtended` | chave da API Web |
 | Lista de leaderboards | `API_GetGameLeaderboards` (só título e formato, sem lógica) | chave da API Web |
 | **Code Notes** | `dorequest.php?r=codenotes2&g=<id>` | **nenhuma** (confirmado) |
-| **Lógica de conquistas e leaderboards** (MemAddr, STA/CAN/SUB/VAL) | `dorequest.php?r=patch&g=<id>` | **usuário + token** (401 sem login, confirmado) |
-| Lógica pela API Web | O campo `MemAddr` existe no `API_GetGameExtended`, mas o exemplo da doc mostra um hash. O `01_fetch_ra_data.py` informa se veio lógica ou hash | a confirmar com chave real |
+| **Lógica de conquistas e leaderboards** (MemAddr, STA/CAN/SUB/VAL) | `dorequest.php?r=patch&g=<id>`, única fonte da lógica | **usuário + token** (401 sem login, confirmado); o token sai de `r=login2` com a senha |
+| Lógica pela API Web | **Não existe.** `MemAddr` e `RichPresencePatch` vêm como hash MD5 (confirmado no Super Metroid, id 236: 69 de 69 conquistas) | chave da API Web |
 
 Os leaderboards são a fonte mais próxima de uma etapa. O STA marca onde a cena começa (e serve para capturar o save state), o CAN vira falha e o SUB vira vitória.
 
@@ -92,10 +92,18 @@ Conversão (`ra/to_quest.py`):
 
 O MD5 segue a normalização do RA, que difere um pouco da do playtendo: no NES o trainer não é removido, e no SNES o header é detectado por `% 0x2000`. O SHA-1 (`rom_sha1`) segue o playtendo.
 
+Achados do teste com a API real (Super Metroid):
+
+- **Code Notes:** 165 notas, das quais 55 parecem fase, sala ou chefe.
+- **Tamanho nas notas:** a comunidade escreve tanto `[16-bit] Room ID` quanto `16bit - Current Energy`, e o filtro reconhece as duas formas.
+- **Sala na spec:** o `0x079B` (Room ID) é de 16 bits segundo as notas, mas o exemplo da spec lia esse endereço com `0xH`, de 8 bits. Por isso a lógica precisa vir do `r=patch` e não ser reescrita à mão.
+
 ```sh
 export RA_API_KEY=...            # retroachievements.org/controlpanel.php
-# opcional, para a lógica completa: export RA_USER=... RA_TOKEN=...
+# para a lógica completa (--patch): export RA_USER=... e RA_TOKEN=... ou RA_PASSWORD=...
+# a senha e o token vão por POST e ficam só em memória
 .venv/bin/python scripts/01_fetch_ra_data.py --rom jogo.sfc --system SNES --code-notes [--patch]
+.venv/bin/python scripts/01_fetch_ra_data.py --game-id 236 --system SNES --code-notes
 .venv/bin/python scripts/02_convert_rules.py --bundle cache_ra/games/<id>/bundle.json --achievement <id>
 .venv/bin/python scripts/02_convert_rules.py --system SNES --memaddr '0xH079B=11_0x0F8C=0_d0x0F8C>0'
 ```

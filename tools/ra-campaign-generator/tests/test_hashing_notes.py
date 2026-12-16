@@ -55,3 +55,15 @@ def test_notes_parse_and_filter():
     assert [n.address for n in location_candidates(notes)] == [0x79B, 0xF8C]  # sala e chefe
     text = notes_as_text(rel)
     assert "0x00079B: Room ID 11 = Kraid" in text
+
+
+def test_size_tag_variants_seen_in_real_notes():
+    raw = [
+        {"Address": "0x0009c2", "Note": "16bit - Current Energy"},
+        {"Address": "0x000a00", "Note": "[32 bit] Timer"},
+        {"Address": "0x000b00", "Note": "(24-bit) Score"},
+        {"Address": "0x000c00", "Note": "[8-bit] Flags\r\nBit0=16 bits de algo"},
+        {"Address": "0x000d00", "Note": "Lives (max 16)"},
+    ]
+    sizes = {n.address: n.size for n in parse_notes(raw)}
+    assert sizes == {0x9C2: 2, 0xA00: 4, 0xB00: 3, 0xC00: 1, 0xD00: 1}
