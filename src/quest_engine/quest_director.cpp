@@ -49,9 +49,6 @@ double micros_since(Clock::time_point t0) {
     return std::chrono::duration<double, std::micro>(Clock::now() - t0).count();
 }
 
-// Sistemas cujo rom_sha1 pode ser conferido aqui. Os consoles reais precisam
-// da normalizacao do playtendo (hash_scanner) e entram com o adapter.
-bool sha1_check_supported(SystemType type) { return type == SystemType::DUMMY; }
 } // namespace
 
 QuestDirector::QuestDirector(const CoreRegistry& registry, IContentProvider& content, IQuestPresenter& presenter,
@@ -97,9 +94,12 @@ bool QuestDirector::prepare(size_t stage_index, std::unique_ptr<Prepared>& out, 
         *error = where + ": " + *error;
         return false;
     }
-    if (!stage.rom_sha1.empty() && sha1_check_supported(stage.system)) {
-        const std::string got = sha1_hex(rom);
-        if (got != stage.rom_sha1) {
+    if (!stage.rom_sha1.empty()) {
+        // DUMMY nao tem header: o SHA-1 e o do arquivo. Os consoles reais usam
+        // o calculo registrado junto do core (normalizacao do playtendo).
+        std::string got = registry_.content_sha1(stage.system, rom);
+        if (got.empty() && stage.system == SystemType::DUMMY) got = sha1_hex(rom);
+        if (!got.empty() && got != stage.rom_sha1) {
             *error = where + ": rom_sha1 nao confere (esperado " + stage.rom_sha1 + ", arquivo " + got + ")";
             return false;
         }

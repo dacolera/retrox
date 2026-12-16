@@ -63,8 +63,6 @@ bool is_source(ChainFlag f) {
     return f == ChainFlag::ADD_SOURCE || f == ChainFlag::SUB_SOURCE || f == ChainFlag::ADD_ADDRESS;
 }
 
-bool is_hit_adder(ChainFlag f) { return f == ChainFlag::ADD_HITS || f == ChainFlag::SUB_HITS; }
-
 // Toda condicao que compara conta hits, inclusive elos AND_NEXT/OR_NEXT
 // (rcheevos: N:a.1. fica verdadeira para sempre depois do primeiro hit).
 bool has_own_hits(ChainFlag f) { return !is_source(f); }
