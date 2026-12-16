@@ -24,8 +24,9 @@ e, quando o playtendo está disponível, sobre o Vega (NES) de verdade.
 | `quest_run` | Runner headless com script de entradas; acha as ROMs por `rom_sha1` com `--rom-dir` |
 | `quest_baker` | Refaz os save states a partir dos replays (`--verify` confere bit a bit) e calcula o `rom_sha1` de uma ROM (`--hash`) |
 | `src/quest_engine/rom_library` | Biblioteca de ROMs: pastas do usuário, ROMs soltas ou em `.zip`, com cache em disco |
+| `quest_studio` | Studio Mode no PC (SDL2): joga a etapa, aplica os teleportes e grava o save state e o replay, conferidos bit a bit |
 | `tools/ra-campaign-generator` | Busca no RA com cache, parser determinístico de MemAddr e leaderboards, filtro de Code Notes, validação por schema |
-| Vulkan, áudio, Studio Mode, ReplayBaker, LLM, TTS | Fase 2 |
+| Vulkan, mixer de narração, LLM, TTS | Fase 2 |
 
 ## Build e testes
 
@@ -50,11 +51,46 @@ ROMs nunca entram no repositório. A etapa guarda só o `rom_sha1`, e os execut�
 
 O save state de uma etapa sai de um **replay**: as entradas desde o power-on, mais os `poke` de teleporte, no mesmo formato dos scripts do `quest_run`. Quando o formato de estado de um core muda, o `quest_baker` refaz os estados; com `--verify`, prova que o estado em disco é exatamente o que o replay produz.
 
+O repositório guarda só os replays (`states/*.replay`). Um save state carrega memória do jogo (no NES, até a CHR-RAM copiada da ROM), então os `.state` ficam fora do git e cada um refaz os seus com o `quest_baker`.
+
 ```sh
 ./build/quest_baker --hash "roms/nes/Megaman II (U) [!].zip" --system NES   # rom_sha1 para a campanha
 ./build/quest_run campanha.json --rom-dir /caminho/das/roms
 ./build/quest_baker campanha.json --rom-dir /caminho/das/roms --verify
 
+```
+
+### Studio Mode
+
+O `quest_studio` é a janela onde se captura o ponto de partida de cada etapa:
+
+1. Joga-se do power-on até o ponto de partida. Os teleportes da etapa (`studio_teleport_hints`, com F1) encurtam o caminho, e entram no replay como `poke`.
+2. Com F5, o Studio refaz o replay num core novo e só grava se o resultado for idêntico, bit a bit, ao estado ao vivo. Um estado que não se reproduz nunca chega à campanha.
+
+O título da janela mostra o quadro e o estado das regras da etapa. Ligadas com F6, elas indicam se o ponto escolhido já conta como vitória ou falha.
+
+```sh
+cmake -S . -B build-studio -G Ninja -DRETROX_BUILD_STUDIO=ON   # usa o SDL2 do sistema ou compila o 2.32.10
+cmake --build build-studio --target quest_studio
+./build-studio/quest_studio campaigns/pilot_nintendo_bosses/campaign.json \
+    --stage nes_megaman2_quickman --rom-dir /caminho/das/roms
+```
+
+| Tecla | Ação | Tecla | Ação |
+|---|---|---|---|
+| Setas | Direcional | Z / X | B / A |
+| A / S | Y / X | Q / W | L / R |
+| Enter / Backspace | Start / Select | Espaço / N | Pausa / avança 1 quadro |
+| Tab (segurar) | Acelera 4x | F1 | Aplica os teleportes |
+| F5 / F9 | Salva / carrega a etapa | F6 | Liga as regras neste quadro |
+| F8 | Volta ao power-on | Esc | Sai |
+
+Detalhes do controle e do áudio:
+
+- **Controle:** um controle de videogame também funciona. Um botão ou eixo só conta depois de ser visto solto uma vez, então um dispositivo com eixo preso no extremo não suja o replay. Com `--pad N|none`, escolhe-se o controle.
+- **Áudio:** sem os headers de áudio do sistema (`libsdl2-dev`, `libpulse-dev`), o SDL2 compilado pelo CMake sai sem som, e o Studio funciona assim mesmo.
+
+```sh
 # Pipeline Python (3.10+)
 cd tools/ra-campaign-generator
 python3.10 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -178,12 +214,9 @@ A campanha [`campaigns/pilot_nintendo_bosses`](campaigns/pilot_nintendo_bosses) 
 ## Fase 2
 
 1. **Ponte com o playtendo:** pronta para o Vega (NES). A extensão `IMemoryMap` está no playtendo, sem mudar o `ICore`. Atlas (SNES) e Pandora (N64) entram registrando o core em `create_playtendo_core` quando existirem.
-2. **Studio Mode** (PC):
-   - aplicar os `studio_teleport_hints` via `write_mem8`;
-   - F5 grava o `initial.state` e o `replay.tas`.
-3. **Overlay Vulkan, mixer de narração com ducking e preload em thread.** A interface `IQuestPresenter` já entrega os eventos.
-4. **Curadoria e narração por LLM e TTS** sobre a saída do `02_convert_rules.py`. A IA não altera endereços nem lógica.
-5. **Universo Sega:** Saturn (Saton), Model 1, 2 e 3 (Keisho), NAOMI e Dreamcast, pelo mesmo `IRetroCore`.
+2. **Overlay Vulkan, mixer de narração com ducking e preload em thread.** A interface `IQuestPresenter` já entrega os eventos.
+3. **Curadoria e narração por LLM e TTS** sobre a saída do `02_convert_rules.py`. A IA não altera endereços nem lógica.
+4. **Universo Sega:** Saturn (Saton), Model 1, 2 e 3 (Keisho), NAOMI e Dreamcast, pelo mesmo `IRetroCore`.
 
 ## Licença
 

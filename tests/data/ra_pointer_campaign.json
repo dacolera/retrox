@@ -7,6 +7,8 @@
     {
       "stage_id": "n64_mario64_hot_bully",
       "system": "N64",
+      "save_state_file": "states/n64_mario64_hot_bully.state",
+      "replay_backup_file": "states/n64_mario64_hot_bully.replay",
       "rules": {
         "win_conditions": [
           {

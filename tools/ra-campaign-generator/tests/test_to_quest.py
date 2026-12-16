@@ -1,3 +1,7 @@
+import json
+import subprocess
+import sys
+
 import pytest
 
 from ra.models import Stage
@@ -312,3 +316,62 @@ def test_constant_source():
     assert sub == {"lhs_value": 131, "flag": "SUB_SOURCE", "desc": "RA: B:131=0"}
     with pytest.raises(UnsupportedError):
         rules("NES", "I:16_0xH0001=1")
+
+
+def test_stage_file_paths_and_rom_sha1(tmp_path):
+    from conftest import ROOT
+
+    bundle = {
+        "system": "NES", "console_id": 7, "game": {"ID": 1, "Title": "Teste"},
+        "achievements": [{"id": 1, "title": "a", "description": "", "points": 5,
+                          "mem_addr": "0xH0004=7", "source": "patch"}],
+        "leaderboards": [], "rich_presence": "", "code_notes": [],
+    }
+    path = tmp_path / "bundle.json"
+    path.write_text(json.dumps(bundle), encoding="utf-8")
+
+    def convert(*extra):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/02_convert_rules.py"), "--bundle", str(path),
+             "--achievement", "1", "--stage-id", "chefe", *extra, "--out", "/dev/stdout"],
+            capture_output=True, text=True,
+        )
+
+    out = convert("--rom-sha1", "2EC08F9341003DED125458DF8697CA5EF09D2209")
+    stage = json.loads(out.stdout[: out.stdout.rindex("}") + 1])["stages"][0]
+    assert list(stage)[:5] == ["stage_id", "system", "rom_sha1", "save_state_file", "replay_backup_file"]
+    assert stage["rom_sha1"] == "2ec08f9341003ded125458df8697ca5ef09d2209"
+    assert stage["save_state_file"] == "states/chefe.state"
+    assert stage["replay_backup_file"] == "states/chefe.replay"
+
+    out = convert("--state-dir", "")
+    stage = json.loads(out.stdout[: out.stdout.rindex("}") + 1])["stages"][0]
+    assert "save_state_file" not in stage and "rom_sha1" not in stage
+
+    assert convert("--rom-sha1", "abc").returncode != 0
+
+
+def test_trigger_condition_is_outcome_not_teleport(tmp_path):
+    """Caso real (Mega Man 2): T:0xH00bd=1 e "chefe derrotado"; aplicar como
+    teleporte daria a vitoria de graca. A sala exigida continua virando dica."""
+    from conftest import ROOT
+
+    conv = memaddr_to_rules("NES", "0xH002a=5_T:0xH00bd=1")
+    assert conv.outcome_addresses == ["0x00BD"]
+    bundle = {
+        "system": "NES", "console_id": 7, "game": {"ID": 1, "Title": "Teste"},
+        "achievements": [{"id": 1, "title": "a", "description": "", "points": 5,
+                          "mem_addr": "0xH002a=5_T:0xH00bd=1", "source": "patch"}],
+        "leaderboards": [], "rich_presence": "",
+        "code_notes": [{"address": "0x002A", "size": 1, "note": "Current stage"},
+                       {"address": "0x00BD", "size": 1, "note": "Stage complete/boss defeated flag"}],
+    }
+    path = tmp_path / "bundle.json"
+    path.write_text(json.dumps(bundle), encoding="utf-8")
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/02_convert_rules.py"), "--bundle", str(path),
+         "--achievement", "1", "--out", "/dev/stdout"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    stage = json.loads(out[: out.rindex("}") + 1])["stages"][0]
+    assert stage["studio_teleport_hints"] == [{"address": "0x002A", "value": 5, "desc": "Current stage"}]

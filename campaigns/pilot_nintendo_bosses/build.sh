@@ -7,6 +7,11 @@
 # para 1451 (Mega Man 2, NES), 236 (Super Metroid, SNES) e 10003 (Super Mario 64, N64).
 #
 # A curadoria e toda explicita (--drop-ra / --extra-fail) e fica em ra_source.curation.
+#
+# Cada etapa aponta para states/<stage_id>.state e .replay, capturados no
+# quest_studio. O rom_sha1 e o da ROM normalizada (quest_baker --hash): NES
+# sem o header iNES, o mesmo dump que o RA reconhece para Mega Man 2 (USA).
+# SNES e N64 ganham rom_sha1 quando os cores Atlas e Pandora existirem.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 gen="$here/../../tools/ra-campaign-generator"
@@ -20,6 +25,7 @@ rm -f "$out"
 # acontece quando a etapa ja comeca num save state dentro da sala.
 "$py" "$gen/scripts/02_convert_rules.py" --bundle "$cache/1451/bundle.json" --achievement 36866 \
   --stage-id nes_megaman2_quickman \
+  --rom-sha1 2ec08f9341003ded125458df8697ca5ef09d2209 \
   --drop-ra '0xH0020=23.1.' \
   --intro-title "1988: A Velocidade Implacável de Quick Man" \
   --intro-text "Quick Man é o chefe mais rápido de Mega Man 2: salta sem parar e lança bumerangues em arco. Aqui não vale arma especial, nem o Time Stopper que o derruba em segundos. Só o Mega Buster." \

@@ -163,7 +163,38 @@ void test_director_runs_nes_stage() {
 
 } // namespace
 
+// O Studio confere o estado capturado refazendo o replay num core novo: o
+// mesmo replay tem que dar os mesmos bytes, mesmo com lixo na pilha e
+// leituras de RAM no meio (playtendo PR #16).
+[[gnu::noinline]] void dirty_stack() {
+    volatile uint8_t junk[64 * 1024];
+    for (size_t i = 0; i < sizeof junk; ++i) junk[i] = static_cast<uint8_t>(0x5A ^ i);
+}
+
+void test_state_is_deterministic() {
+    const auto rom = make_rom();
+    auto run = [&rom](bool noisy) {
+        auto core = bridge::create_playtendo_core(SystemType::NES);
+        CHECK(core->load_content(rom));
+        if (noisy) {
+            dirty_stack();
+            (void)core->read_mem8(0x10);
+            core->reset(true);
+        }
+        core->reset(true);
+        for (int i = 0; i < 4; ++i) {
+            if (noisy) dirty_stack();
+            core->run_frame(InputFrame{}, true);
+        }
+        std::vector<uint8_t> s(core->state_size());
+        CHECK(core->serialize(s));
+        return s;
+    };
+    CHECK(run(false) == run(true));
+}
+
 int main() {
+    test_state_is_deterministic();
     test_adapter_and_watcher();
     test_director_runs_nes_stage();
     return finish("playtendo_bridge");

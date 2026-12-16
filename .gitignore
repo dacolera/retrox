@@ -1,6 +1,11 @@
 build/
+build-*/
 .venv/
 __pycache__/
 .pytest_cache/
 tools/ra-campaign-generator/cache_ra/
 *.tmp
+
+# Save states carregam memoria do jogo (no NES, CHR-RAM copiada da ROM).
+# O repositorio guarda so o replay; o quest_baker refaz o estado localmente.
+campaigns/**/states/*.state

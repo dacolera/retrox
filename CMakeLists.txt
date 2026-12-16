@@ -9,6 +9,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(RETROX_BUILD_TESTS "Compila os testes de host" ON)
+# Studio Mode (janela SDL2). Usa o SDL2 do sistema se houver; senao baixa e
+# compila o SDL2 fixado abaixo (precisa de rede na primeira configuracao).
+option(RETROX_BUILD_STUDIO "Compila o quest_studio (SDL2)" OFF)
 # Cores reais vem do playtendo (github.com/dacolera/playtendo). Vazio: usa
 # ../playtendo se existir; sem ele, so o Dummy core e compilado.
 set(RETROX_PLAYTENDO_DIR "" CACHE PATH "Checkout do playtendo (cores NES/SNES/N64)")
@@ -80,6 +83,36 @@ endif()
 add_executable(quest_run src/main.cpp)
 target_link_libraries(quest_run PRIVATE retrox_app)
 
+# ---------------------------------------------------------------- Studio Mode
+# A sessao (sem janela) sempre compila: e testada headless.
+add_library(retrox_studio STATIC src/studio/studio_session.cpp)
+target_link_libraries(retrox_studio PUBLIC retrox_app)
+
+if(RETROX_BUILD_STUDIO)
+  find_package(SDL2 CONFIG QUIET)
+  if(TARGET SDL2::SDL2)
+    set(RETROX_SDL2_TARGET SDL2::SDL2)
+    message(STATUS "retrox: SDL2 do sistema")
+  else()
+    enable_language(C)
+    include(FetchContent)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    set(SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+    set(SDL2_DISABLE_SDL2MAIN ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL2
+      URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
+      URL_HASH SHA256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(SDL2)
+    set(RETROX_SDL2_TARGET SDL2::SDL2-static)
+    message(STATUS "retrox: SDL2 2.32.10 compilado do codigo-fonte")
+  endif()
+  add_executable(quest_studio src/studio/studio_main.cpp)
+  target_link_libraries(quest_studio PRIVATE retrox_studio ${RETROX_SDL2_TARGET})
+endif()
+
 # ---------------------------------------------------------------- reconstrucao de save states
 add_executable(quest_baker src/baker_main.cpp)
 target_link_libraries(quest_baker PRIVATE retrox_app)
@@ -87,9 +120,9 @@ target_link_libraries(quest_baker PRIVATE retrox_app)
 # ---------------------------------------------------------------- testes
 if(RETROX_BUILD_TESTS)
   enable_testing()
-  foreach(t memory_watcher campaign quest_director rom_library)
+  foreach(t memory_watcher campaign quest_director rom_library studio_session)
     add_executable(test_${t} tests/test_${t}.cpp)
-    target_link_libraries(test_${t} PRIVATE retrox_quest retrox_dummy)
+    target_link_libraries(test_${t} PRIVATE retrox_quest retrox_dummy retrox_studio)
     target_compile_definitions(test_${t} PRIVATE RETROX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
