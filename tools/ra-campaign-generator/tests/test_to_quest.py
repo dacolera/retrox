@@ -41,16 +41,52 @@ def test_address_maps():
     assert normalize_address("SNES", 0x01FFFF) == 0x7FFFFF
     with pytest.raises(UnsupportedError):
         normalize_address("SNES", 0x020000)  # SRAM ainda nao mapeada
-    assert normalize_address("N64", 0x33B400, 4) == 0x33B400
+    assert normalize_address("N64", 0x32DDFA) == 0x32DDF9  # byte RA A = byte real A ^ 3
     with pytest.raises(UnsupportedError):
         normalize_address("N64", 0x800000)
 
 
-def test_n64_keeps_endianness_of_prefix():
-    r, _ = rules("N64", "0xG33B400=5_0x33B404=1")
-    assert r["win_conditions"][0]["type"] == "UINT32_BE"
-    assert r["win_conditions"][0]["address"] == "0x0033B400"
-    assert r["win_conditions"][1]["type"] == "UINT16_LE"  # 16 bits sem letra no RA e LE
+def test_n64_real_sm64_addresses():
+    # Super Mario 64 (US): nivel em 0x8032DDF8 (s16), HP em 0x8033B21E (s16, byte alto = cunhas),
+    # moedas do HUD em 0x8033B262 (s16), acao do Mario em 0x8033B17C (u32).
+    r, _ = rules("N64", "0xH32ddfa=17_0xH33b21d>0_0x 33b260>=80_0xX33b17c=4866")
+    w = r["win_conditions"]
+    assert (w[0]["address"], w[0]["type"]) == ("0x0032DDF9", "UINT8")
+    assert (w[1]["address"], w[1]["type"]) == ("0x0033B21E", "UINT8")
+    assert (w[2]["address"], w[2]["type"]) == ("0x0033B262", "UINT16_BE")
+    assert (w[3]["address"], w[3]["type"]) == ("0x0033B17C", "UINT32_BE")
+
+
+def _ra_read(view, addr, size):
+    """Leitura como o rcheevos faz: bytes consecutivos da visao do RA."""
+    n = {"8bit": 1, "16bit": 2, "24bit": 3, "32bit": 4, "16bit_be": 2, "24bit_be": 3, "32bit_be": 4}[size]
+    b = view[addr:addr + n]
+    return int.from_bytes(b, "big" if size.endswith("_be") else "little")
+
+
+def _quest_read(rdram, addr, qtype):
+    n = {"UINT8": 1, "UINT16_BE": 2, "UINT16_LE": 2, "UINT24_BE": 3, "UINT24_LE": 3, "UINT32_BE": 4, "UINT32_LE": 4}[qtype]
+    return int.from_bytes(rdram[addr:addr + n], "little" if qtype.endswith("_LE") else "big")
+
+
+def test_n64_translation_matches_ra_view_for_every_alignment():
+    from ra.to_quest import map_operand
+    rdram = bytes((i * 37 + 11) & 0xFF for i in range(64))  # RDRAM na ordem do console
+    view = b"".join(rdram[i:i + 4][::-1] for i in range(0, 64, 4))  # visao do RA (palavras LE)
+    checked = 0
+    for size in ("8bit", "16bit", "16bit_be", "24bit", "24bit_be", "32bit", "32bit_be"):
+        for addr in range(16, 40):
+            try:
+                real, qtype = map_operand("N64", addr, size)
+            except UnsupportedError:
+                continue
+            assert _quest_read(rdram, real, qtype) == _ra_read(view, addr, size), (size, addr)
+            checked += 1
+    assert checked == 24 + 12 * 2 + 12 * 2 + 6 * 2  # 8 bits sempre; 16 em pares; 24 em %4 0/1; 32 alinhado
+    with pytest.raises(UnsupportedError):
+        map_operand("N64", 0x33B261, "16bit")  # impar cruza meia palavra
+    with pytest.raises(UnsupportedError):
+        map_operand("N64", 0x33B262, "32bit")  # cruza palavra
 
 
 def test_resetif_and_pauseif_routes():
@@ -119,6 +155,11 @@ def test_measured_becomes_plain_with_warning():
     r, warnings = rules("NES", "M:0xH0001=10")
     assert r["win_conditions"][0]["op"] == "EQUALS"
     assert warnings and "M" in warnings[0]
+
+
+def test_resetif_warns_for_curation():
+    _, warnings = rules("SNES", "0xM00d829=1_R:0x000000=21845")
+    assert any("ResetIf" in w for w in warnings)
 
 
 def test_leaderboard_cancel_becomes_and_chain():
