@@ -18,8 +18,11 @@ ValueType = Literal[
 Op = Literal[
     "EQUALS", "NOT_EQUALS", "GREATER_THAN", "LESS_THAN", "GREATER_EQ", "LESS_EQ",
     "CHANGED", "INCREASED", "DECREASED", "BIT_SET",
+    "MULTIPLY", "DIVIDE", "BITWISE_AND", "BITWISE_XOR", "MODULO", "ADD", "SUBTRACT",
 ]
-Flag = Literal["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT"]
+ARITH_OPS = {"MULTIPLY", "DIVIDE", "BITWISE_AND", "BITWISE_XOR", "MODULO", "ADD", "SUBTRACT"}
+SOURCE_FLAGS = {"ADD_SOURCE", "SUB_SOURCE", "ADD_ADDRESS"}
+Flag = Literal["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT", "ADD_ADDRESS", "ADD_HITS", "SUB_HITS"]
 System = Literal[
     "DUMMY", "NES", "SNES", "N64", "SEGA_SMS", "SEGA_MD", "SEGA_SATURN", "SEGA_DC",
     "ARCADE_MODEL1", "ARCADE_MODEL2", "ARCADE_MODEL3", "ARCADE_NAOMI1", "ARCADE_NAOMI2", "ARCADE_ATOMISWAVE",
@@ -94,9 +97,17 @@ class Condition(_Strict):
                 to_int(v)
         if self.value is not None and self.rhs is not None:
             raise ValueError("use value ou rhs, nao os dois")
-        source = self.flag in ("ADD_SOURCE", "SUB_SOURCE")
+        source = self.flag in SOURCE_FLAGS
         if not source and self.op is None:
             raise ValueError("condicao sem op")
+        if source and self.op is not None and self.op not in ARITH_OPS:
+            raise ValueError(f"com flag {self.flag} o op precisa ser aritmetico")
+        if not source and self.op in ARITH_OPS:
+            raise ValueError("op aritmetico so vale com ADD_SOURCE, SUB_SOURCE ou ADD_ADDRESS")
+        if self.op in ARITH_OPS and self.value is None and self.rhs is None:
+            raise ValueError("op aritmetico precisa de value ou rhs")
+        if self.flag == "ADD_ADDRESS" and self.address is None:
+            raise ValueError("ADD_ADDRESS precisa ler memoria (address)")
         if self.op in ("CHANGED", "INCREASED", "DECREASED"):
             if self.address is None:
                 raise ValueError(f"{self.op} precisa de address")
@@ -140,6 +151,16 @@ class Rules(_Strict):
             out.extend(g)
         return out
 
+    def static_refs(self):
+        """Leituras de endereco fixo (as que seguem ADD_ADDRESS sao offsets e ficam de fora)."""
+        lists = [self.win_conditions, self.fail_conditions, self.pause_conditions] + list(self.win_alt_groups)
+        for conds in lists:
+            indirect = False
+            for c in conds:
+                if not indirect:
+                    yield from c.memory_refs()
+                indirect = c.flag == "ADD_ADDRESS"
+
 
 class Narration(_Strict):
     intro_audio: Optional[str] = None
@@ -173,7 +194,7 @@ class Stage(_Strict):
         ranges = LOGICAL_RANGES.get(self.system)
         if not ranges:
             return self
-        refs = [r for c in self.rules.all_conditions() for r in c.memory_refs()]
+        refs = list(self.rules.static_refs())
         refs += [(to_int(l.address), l.type or "UINT8") for l in self.rules.memory_locks]
         refs += [(to_int(h.address), "UINT8") for h in self.studio_teleport_hints]
         for addr, t in refs:

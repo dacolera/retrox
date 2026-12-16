@@ -46,6 +46,25 @@ uint32_t from_bcd(uint32_t v) {
     return out;
 }
 
+uint32_t arith(CompareOp op, uint32_t a, uint32_t b) {
+    switch (op) {
+    case CompareOp::MULTIPLY: return a * b;
+    case CompareOp::DIVIDE: return b ? a / b : 0;
+    case CompareOp::BITWISE_AND: return a & b;
+    case CompareOp::BITWISE_XOR: return a ^ b;
+    case CompareOp::MODULO: return b ? a % b : 0;
+    case CompareOp::ADD: return a + b;
+    case CompareOp::SUBTRACT: return a - b;
+    default: return a;
+    }
+}
+
+bool is_source(ChainFlag f) {
+    return f == ChainFlag::ADD_SOURCE || f == ChainFlag::SUB_SOURCE || f == ChainFlag::ADD_ADDRESS;
+}
+
+bool is_hit_adder(ChainFlag f) { return f == ChainFlag::ADD_HITS || f == ChainFlag::SUB_HITS; }
+
 std::string hex(uint32_t v) {
     char buf[16];
     std::snprintf(buf, sizeof buf, "0x%X", v);
@@ -54,14 +73,18 @@ std::string hex(uint32_t v) {
 
 } // namespace
 
-int MemoryWatcher::slot_for(uint32_t address, ValueType type) {
-    for (size_t i = 0; i < slots_.size(); ++i)
-        if (slots_[i].address == address && slots_[i].type == type) return static_cast<int>(i);
-    slots_.push_back({address, type, 0, 0, 0});
+int MemoryWatcher::slot_for(uint32_t address, ValueType type, bool indirect) {
+    if (!indirect) {
+        for (size_t i = 0; i < slots_.size(); ++i)
+            if (!slots_[i].indirect && slots_[i].address == address && slots_[i].type == type)
+                return static_cast<int>(i);
+    }
+    // Indireto: um slot por operando, porque o endereco final muda com o ponteiro.
+    slots_.push_back({address, type, indirect, 0, 0, 0});
     return static_cast<int>(slots_.size() - 1);
 }
 
-bool MemoryWatcher::compile_operand(const Operand& in, const IRetroCore& core, CompiledOperand& out,
+bool MemoryWatcher::compile_operand(const Operand& in, const IRetroCore& core, bool indirect, CompiledOperand& out,
                                     const std::string& where, std::string* error) {
     out = {};
     out.kind = in.kind;
@@ -70,6 +93,14 @@ bool MemoryWatcher::compile_operand(const Operand& in, const IRetroCore& core, C
     out.value = in.value;
     if (in.kind == OperandKind::VALUE) return true;
     const uint32_t bytes = value_type_bytes(in.type);
+    if (indirect) {
+        // Offset de ponteiro: sem regiao fixa. UINT16/UINT32 sem sufixo seguem a
+        // regiao do proprio offset quando ele cai numa (senao, little-endian).
+        const MemoryRegion* region = core.find_region(in.address, bytes);
+        out.type = is_unsized_wide(in.type) ? resolve_endian(in.type, region ? region->endian : Endian::Little) : in.type;
+        out.slot = slot_for(in.address, out.type, true);
+        return true;
+    }
     const MemoryRegion* region = core.find_region(in.address, bytes);
     if (!region) {
         if (error)
@@ -78,7 +109,7 @@ bool MemoryWatcher::compile_operand(const Operand& in, const IRetroCore& core, C
         return false;
     }
     out.type = is_unsized_wide(in.type) ? resolve_endian(in.type, region->endian) : in.type;
-    out.slot = slot_for(in.address, out.type);
+    out.slot = slot_for(in.address, out.type, false);
     return true;
 }
 
@@ -86,6 +117,7 @@ bool MemoryWatcher::compile_list(const std::vector<Condition>& in, const IRetroC
                                  const std::string& where, std::string* error) {
     out.clear();
     bool accumulating = false;
+    bool indirect = false;  // a condicao anterior foi ADD_ADDRESS
     for (size_t i = 0; i < in.size(); ++i) {
         const Condition& c = in[i];
         const std::string at = where + "[" + std::to_string(i) + "]";
@@ -93,19 +125,29 @@ bool MemoryWatcher::compile_list(const std::vector<Condition>& in, const IRetroC
         cc.op = c.op;
         cc.flag = c.flag;
         cc.hits = c.hits;
-        if (!compile_operand(c.lhs, core, cc.lhs, at, error)) return false;
-        const bool source = c.flag == ChainFlag::ADD_SOURCE || c.flag == ChainFlag::SUB_SOURCE;
-        if (source) {
+        if (!compile_operand(c.lhs, core, indirect, cc.lhs, at, error)) return false;
+
+        if (is_source(c.flag)) {
             if (c.hits) {
-                if (error) *error = at + ": ADD_SOURCE/SUB_SOURCE nao aceitam hits";
+                if (error) *error = at + ": ADD_SOURCE/SUB_SOURCE/ADD_ADDRESS nao aceitam hits";
                 return false;
             }
-            accumulating = true;
+            if (c.op != CompareOp::NONE && !is_arithmetic(c.op)) {
+                if (error) *error = at + ": ADD_SOURCE/SUB_SOURCE/ADD_ADDRESS so aceitam operador aritmetico";
+                return false;
+            }
+            if (is_arithmetic(c.op) && !compile_operand(c.rhs, core, indirect, cc.rhs, at, error)) return false;
+            if (c.flag == ChainFlag::ADD_ADDRESS && c.lhs.kind == OperandKind::VALUE) {
+                if (error) *error = at + ": ADD_ADDRESS precisa ler memoria";
+                return false;
+            }
+            if (c.flag != ChainFlag::ADD_ADDRESS) accumulating = true;
+            indirect = c.flag == ChainFlag::ADD_ADDRESS;
             out.push_back(cc);
             continue;
         }
-        if (c.op == CompareOp::NONE) {
-            if (error) *error = at + ": condicao sem operador";
+        if (c.op == CompareOp::NONE || is_arithmetic(c.op)) {
+            if (error) *error = at + ": condicao precisa de operador de comparacao";
             return false;
         }
         const bool self_compare = c.op == CompareOp::CHANGED || c.op == CompareOp::INCREASED ||
@@ -115,7 +157,7 @@ bool MemoryWatcher::compile_list(const std::vector<Condition>& in, const IRetroC
                 if (error) *error = at + ": CHANGED/INCREASED/DECREASED exigem um endereco simples a esquerda";
                 return false;
             }
-        } else if (!compile_operand(c.rhs, core, cc.rhs, at, error)) {
+        } else if (!compile_operand(c.rhs, core, indirect, cc.rhs, at, error)) {
             return false;
         }
         if ((c.flag == ChainFlag::AND_NEXT || c.flag == ChainFlag::OR_NEXT) && c.hits) {
@@ -123,7 +165,8 @@ bool MemoryWatcher::compile_list(const std::vector<Condition>& in, const IRetroC
             return false;
         }
         accumulating = false;
-        if (c.flag == ChainFlag::NONE) {
+        indirect = false;
+        if (c.flag == ChainFlag::NONE || is_hit_adder(c.flag)) {
             cc.hit_index = static_cast<int>(hit_counts_.size());
             hit_counts_.push_back(0);
         }
@@ -224,23 +267,73 @@ uint32_t MemoryWatcher::operand_value(const CompiledOperand& op) const {
     return raw;
 }
 
+uint32_t MemoryWatcher::source_value(const CompiledCondition& c) const {
+    const uint32_t lhs = operand_value(c.lhs);
+    return is_arithmetic(c.op) ? arith(c.op, lhs, operand_value(c.rhs)) : lhs;
+}
+
+void MemoryWatcher::refresh_static(const IRetroCore& core) {
+    for (auto& s : slots_) {
+        if (s.indirect) continue;
+        const uint32_t v = read_raw(core, s.address, s.type);
+        s.delta = s.cur;
+        if (v != s.cur) s.prior = s.cur;
+        s.cur = v;
+    }
+}
+
+void MemoryWatcher::refresh_list(const IRetroCore& core, const List& list) {
+    uint32_t pointer = 0;
+    for (const CompiledCondition& c : list) {
+        for (const CompiledOperand* op : {&c.lhs, &c.rhs}) {
+            if (op->slot < 0) continue;
+            Slot& s = slots_[static_cast<size_t>(op->slot)];
+            if (!s.indirect) continue;
+            const uint32_t v = read_raw(core, s.address + pointer, s.type);
+            s.delta = s.cur;
+            if (v != s.cur) s.prior = s.cur;
+            s.cur = v;
+        }
+        // O valor do ADD_ADDRESS vale so para a condicao seguinte.
+        pointer = c.flag == ChainFlag::ADD_ADDRESS ? source_value(c) : 0;
+    }
+}
+
+void MemoryWatcher::refresh_all(const IRetroCore& core) {
+    refresh_static(core);
+    refresh_list(core, pause_);
+    refresh_list(core, fail_);
+    refresh_list(core, win_);
+    for (const auto& g : alts_) refresh_list(core, g);
+}
+
+void MemoryWatcher::apply_locks(IRetroCore& core) {
+    for (auto& l : locks_) {
+        for (uint32_t i = 0; i < l.bytes; ++i) {
+            const uint32_t shift = l.big_endian ? 8 * (l.bytes - 1 - i) : 8 * i;
+            core.write_mem8(l.address + i, static_cast<uint8_t>(l.value >> shift));
+        }
+    }
+}
+
 void MemoryWatcher::eval_list(const List& list, std::vector<uint8_t>& results) {
     int64_t accum = 0;
+    int64_t added_hits = 0;  // acumulador de ADD_HITS/SUB_HITS
     bool have_chain = false;
     bool chain_value = false;
     ChainFlag chain_mode = ChainFlag::NONE;
     size_t out = 0;
     for (const CompiledCondition& c : list) {
-        const int64_t lhs = operand_value(c.lhs);
+        if (c.flag == ChainFlag::ADD_ADDRESS) continue;  // ja usado na leitura
         if (c.flag == ChainFlag::ADD_SOURCE) {
-            accum += lhs;
+            accum += source_value(c);
             continue;
         }
         if (c.flag == ChainFlag::SUB_SOURCE) {
-            accum -= lhs;
+            accum -= source_value(c);
             continue;
         }
-        const int64_t left = accum + lhs;
+        const int64_t left = accum + operand_value(c.lhs);
         accum = 0;
         bool r = false;
         switch (c.op) {
@@ -260,7 +353,7 @@ void MemoryWatcher::eval_list(const List& list, std::vector<uint8_t>& results) {
             r = c.op == CompareOp::CHANGED ? left != before : c.op == CompareOp::INCREASED ? left > before : left < before;
             break;
         }
-        case CompareOp::NONE: break;
+        default: break;  // NONE e aritmeticos sao recusados no compile
         }
         if (have_chain) r = chain_mode == ChainFlag::AND_NEXT ? (chain_value && r) : (chain_value || r);
         if (c.flag == ChainFlag::AND_NEXT || c.flag == ChainFlag::OR_NEXT) {
@@ -270,10 +363,27 @@ void MemoryWatcher::eval_list(const List& list, std::vector<uint8_t>& results) {
             continue;
         }
         have_chain = false;
+        // Contagem de hits (rcheevos): sem meta conta sempre; com meta conta
+        // ate a meta, e a condicao vale enquanto a meta estiver atingida.
+        uint32_t& n = hit_counts_[static_cast<size_t>(c.hit_index)];
         if (c.hits) {
-            uint32_t& n = hit_counts_[static_cast<size_t>(c.hit_index)];
             if (r && n < c.hits) ++n;
             r = n >= c.hits;
+        } else if (r && n != UINT32_MAX) {
+            ++n;
+        }
+        if (c.flag == ChainFlag::ADD_HITS) {
+            added_hits += n;
+            continue;
+        }
+        if (c.flag == ChainFlag::SUB_HITS) {
+            added_hits -= n;
+            continue;
+        }
+        if (c.hits && added_hits != 0) {
+            const int64_t total = static_cast<int64_t>(n) + added_hits;
+            r = total >= static_cast<int64_t>(c.hits);
+            added_hits = 0;
         }
         results[out++] = r ? 1 : 0;
     }
@@ -281,23 +391,14 @@ void MemoryWatcher::eval_list(const List& list, std::vector<uint8_t>& results) {
 
 void MemoryWatcher::arm(IRetroCore& core) {
     for (auto& n : hit_counts_) n = 0;
-    for (auto& l : locks_) {
-        for (uint32_t i = 0; i < l.bytes; ++i) {
-            const uint32_t shift = l.big_endian ? 8 * (l.bytes - 1 - i) : 8 * i;
-            core.write_mem8(l.address + i, static_cast<uint8_t>(l.value >> shift));
-        }
-    }
-    for (auto& s : slots_) s.cur = s.delta = s.prior = read_raw(core, s.address, s.type);
+    apply_locks(core);
+    refresh_all(core);
+    for (auto& s : slots_) s.delta = s.prior = s.cur;
     last_fail_ = -1;
 }
 
 MemoryWatcher::Verdict MemoryWatcher::step(IRetroCore& core) {
-    for (auto& s : slots_) {
-        const uint32_t v = read_raw(core, s.address, s.type);
-        s.delta = s.cur;
-        if (v != s.cur) s.prior = s.cur;
-        s.cur = v;
-    }
+    refresh_all(core);
 
     Verdict verdict = Verdict::Running;
     eval_list(pause_, pause_res_);
@@ -333,12 +434,7 @@ MemoryWatcher::Verdict MemoryWatcher::step(IRetroCore& core) {
         else if (win) verdict = Verdict::Win;
     }
 
-    for (auto& l : locks_) {
-        for (uint32_t i = 0; i < l.bytes; ++i) {
-            const uint32_t shift = l.big_endian ? 8 * (l.bytes - 1 - i) : 8 * i;
-            core.write_mem8(l.address + i, static_cast<uint8_t>(l.value >> shift));
-        }
-    }
+    apply_locks(core);
     return verdict;
 }
 

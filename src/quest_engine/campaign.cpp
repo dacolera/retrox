@@ -132,13 +132,18 @@ Condition parse_condition(const json& obj, const std::string& where) {
     if (!flag.empty() && !chain_flag_from_name(flag, c.flag)) fail(where + ".flag", "flag desconhecida '" + flag + "'");
 
     const std::string op = get_string(obj, "op", where, false);
-    const bool source = c.flag == ChainFlag::ADD_SOURCE || c.flag == ChainFlag::SUB_SOURCE;
+    const bool source = c.flag == ChainFlag::ADD_SOURCE || c.flag == ChainFlag::SUB_SOURCE ||
+                        c.flag == ChainFlag::ADD_ADDRESS;
     if (op.empty()) {
         if (!source) fail(where + ".op", "campo obrigatorio ausente");
         c.op = CompareOp::NONE;
     } else if (!compare_op_from_name(op, c.op)) {
         fail(where + ".op", "operador desconhecido '" + op + "'");
     }
+    if (source && c.op != CompareOp::NONE && !is_arithmetic(c.op))
+        fail(where + ".op", "com flag " + flag + " o operador precisa ser aritmetico (MULTIPLY, BITWISE_AND...)");
+    if (!source && is_arithmetic(c.op))
+        fail(where + ".op", "operador aritmetico so vale com ADD_SOURCE, SUB_SOURCE ou ADD_ADDRESS");
 
     const bool self_compare = c.op == CompareOp::CHANGED || c.op == CompareOp::INCREASED || c.op == CompareOp::DECREASED;
     const json* rhs = opt(obj, "rhs");
@@ -149,7 +154,7 @@ Condition parse_condition(const json& obj, const std::string& where) {
     } else if (value) {
         c.rhs.kind = OperandKind::VALUE;
         c.rhs.value = parse_u32(*value, where + ".value");
-    } else if (!source && !self_compare && c.op != CompareOp::NONE) {
+    } else if ((!source && !self_compare && c.op != CompareOp::NONE) || is_arithmetic(c.op)) {
         fail(where, "falta o lado direito (value ou rhs)");
     }
     if (const json* h = opt(obj, "hits")) c.hits = parse_u32(*h, where + ".hits");

@@ -97,7 +97,9 @@ public:
     virtual bool unserialize(std::span<const uint8_t> buffer) = 0;
 
     // Inspecao e manipulacao de memoria para o MemoryWatcher.
-    // Enderecos fora das regioes leem 0 e escritas sao ignoradas.
+    // Enderecos fora das regioes leem 0 e escritas sao ignoradas. Isso e
+    // obrigatorio: ponteiros (ADD_ADDRESS) podem apontar para qualquer lugar,
+    // inclusive lixo durante transicoes de tela.
     virtual std::span<const MemoryRegion> get_memory_regions() const = 0;
     virtual uint8_t read_mem8(uint32_t address) const = 0;
     virtual void write_mem8(uint32_t address, uint8_t value) = 0;  // Modifiers e restricoes
