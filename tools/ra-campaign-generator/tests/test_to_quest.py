@@ -178,3 +178,28 @@ def test_leaderboard_cancel_never_and_alts():
     assert [c["address"] for c in conv.rules["fail_conditions"]] == ["0x0001", "0x0002", "0x0001", "0x0003"]
     with pytest.raises(UnsupportedError):
         leaderboard_to_rules("NES", "STA:1=1::CAN:1=1::SUB:0xH00B0=0::VAL:0")
+
+
+def test_reversed_delta_sugar():
+    r, _ = rules("N64", "R:d0xH33b21d>0xH33b21d_0xH32ddfa=17")
+    f = r["fail_conditions"][0]
+    assert f["op"] == "DECREASED" and "mod" not in f and "rhs" not in f
+    r, _ = rules("NES", "d0xH0010<0xH0010_d0xH0011!=0xH0011")
+    assert [c["op"] for c in r["win_conditions"]] == ["INCREASED", "CHANGED"]
+
+
+def test_curation_drop_and_extra_fail():
+    mem = "N:d0xH0020=22_0xH0020=23.1._T:0xH00bd=1_R:0x000000=21845"
+    conv = memaddr_to_rules("NES", mem, drop=["0xH0020=23.1."], extra_fail=["0xH00a8=0"])
+    w = conv.rules["win_conditions"]
+    assert [c["address"] for c in w] == ["0x00BD"]  # a cadeia N: inteira saiu
+    fail = conv.rules["fail_conditions"]
+    assert fail[-1] == {"address": "0x00A8", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "curadoria: 0xH00a8=0"}
+    with pytest.raises(UnsupportedError):
+        memaddr_to_rules("NES", mem, drop=["0xH0020=24.1."])  # texto sem alvo
+    with pytest.raises(UnsupportedError):
+        memaddr_to_rules("NES", mem, drop=["T:0xH00bd=1", "0xH0020=23.1."])  # nao sobra vitoria
+    conv = leaderboard_to_rules("NES", "STA:1=1::CAN:0xH0001=1::SUB:0xH0002=1_0xH0003=1::VAL:0",
+                                drop=["0xH0003=1"], extra_fail=["0xH0004=0"])
+    assert [c["address"] for c in conv.rules["win_conditions"]] == ["0x0002"]
+    assert [c["address"] for c in conv.rules["fail_conditions"]] == ["0x0001", "0x0004"]

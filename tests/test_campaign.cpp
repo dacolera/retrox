@@ -45,7 +45,12 @@ void test_repo_files() {
     CHECK(n.stages[0].system == SystemType::NES);
     CHECK(n.stages[1].system == SystemType::SNES);
     CHECK(n.stages[2].system == SystemType::N64);
-    CHECK_EQ(n.stages[1].rules.win_conditions[0].lhs.address, 0x7E0F8Cu);
+    // Regras reais do RA (build.sh): flag "Kraid derrotado" e energia da Samus.
+    CHECK_EQ(n.stages[1].rules.win_conditions[0].lhs.address, 0x7ED829u);
+    CHECK(n.stages[1].rules.win_conditions[0].lhs.type == ValueType::BIT0);
+    CHECK_EQ(n.stages[1].rules.fail_conditions[0].lhs.address, 0x7E09C2u);
+    CHECK(n.stages[2].rules.win_conditions[0].flag == ChainFlag::OR_NEXT);
+    CHECK(n.stages[2].rules.win_conditions[2].lhs.type == ValueType::UINT16_BE);
 
     // Saida do gerador Python (mesmo schema): teste cruzado.
     Campaign g;

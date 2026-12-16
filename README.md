@@ -118,6 +118,27 @@ export RA_API_KEY=...            # retroachievements.org/controlpanel.php
 .venv/bin/python scripts/02_convert_rules.py --system SNES --memaddr '0xH079B=11_0x0F8C=0_d0x0F8C>0'
 ```
 
+### Curadoria
+
+A lógica do RA foi escrita para quem joga desde o começo, e uma etapa começa num save state. Por isso algumas condições precisam sair, e outras precisam entrar:
+
+- **O que sai:** condições como "entrou na sala do chefe" ou "veio do castelo", que nunca acontecem quando a etapa já começa dentro da cena, e proteções do RA contra reset.
+- **O que entra:** a morte do jogador, quando a conquista não a trata.
+
+O `02_convert_rules.py` faz isso de forma determinística:
+
+- `--drop-ra '<trecho RA exato>'` remove a condição lógica inteira e dá erro se o trecho não existir;
+- `--extra-fail '<condição RA>'` passa pelo mesmo conversor de endereços;
+- tudo fica registrado em `ra_source.curation`.
+
+A campanha [`campaigns/pilot_nintendo_bosses`](campaigns/pilot_nintendo_bosses) é gerada por [`build.sh`](campaigns/pilot_nintendo_bosses/build.sh) a partir de três conquistas reais:
+
+| Etapa | Conquista do RA | Curadoria |
+|---|---|---|
+| Mega Man 2 | Quick Man só com o Mega Buster | tira a entrada na sala |
+| Super Metroid | Kraid | tira a proteção contra reset e acrescenta a energia zerada como falha |
+| Super Mario 64 | Bowser 1 sem dano | tira "veio do castelo" |
+
 ## Fase 2
 
 1. **Ponte com o playtendo:**
