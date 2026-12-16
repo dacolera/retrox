@@ -85,10 +85,16 @@ cmake --build build-studio --target quest_studio
 | F5 / F9 | Salva / carrega a etapa | F6 | Liga as regras neste quadro |
 | F8 | Volta ao power-on | Esc | Sai |
 
+A janela abre centralizada na tela principal. Com `--fill 50`, a altura ocupa 50% da tela, mantendo a proporção da imagem; `--display N` escolhe outra tela.
+
 Detalhes do controle e do áudio:
 
 - **Controle:** um controle de videogame também funciona. Um botão ou eixo só conta depois de ser visto solto uma vez, então um dispositivo com eixo preso no extremo não suja o replay. Com `--pad N|none`, escolhe-se o controle.
-- **Áudio:** sem os headers de áudio do sistema (`libsdl2-dev`, `libpulse-dev`), o SDL2 compilado pelo CMake sai sem som, e o Studio funciona assim mesmo.
+- **Áudio e telas:** o SDL2 compilado pelo CMake usa os headers que achar no sistema. Sem `libasound2-dev`, sai sem som. Sem `libxrandr-dev` e `libxinerama-dev`, vê vários monitores como uma tela só e não centraliza a janela. Em ambos os casos o Studio funciona assim mesmo. No Ubuntu 20.04, os quatro pacotes abaixo bastam, sem tocar em outras bibliotecas:
+
+  ```sh
+  sudo apt install libasound2-dev libxrandr-dev libxinerama-dev libxcursor-dev libxss-dev
+  ```
 
 ```sh
 # Pipeline Python (3.10+)

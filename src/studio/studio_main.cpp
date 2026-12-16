@@ -2,6 +2,10 @@
 // inicio e grava o save state + replay da campanha.
 //
 // Uso: quest_studio <campaign.json> --stage ID [--rom-dir DIR]... [--scale N]
+//                   [--fill PCT] [--display N]
+//   --fill PCT: a altura da janela ocupa PCT% da tela (proporcao mantida);
+//               sem ele, a imagem do core vezes --scale.
+//   --display N: tela onde a janela abre centralizada (padrao 0, a principal).
 //                   [--pad N|none]
 //
 // Controles (teclado; controle de videogame tambem funciona):
@@ -32,7 +36,8 @@ using namespace retrox;
 namespace {
 
 int usage() {
-    std::fprintf(stderr, "uso: quest_studio <campaign.json> --stage ID [--rom-dir DIR]... [--scale N] [--pad N|none]\n");
+    std::fprintf(stderr, "uso: quest_studio <campaign.json> --stage ID [--rom-dir DIR]... [--scale N] [--fill PCT]\n"
+                         "                    [--display N] [--pad N|none]\n");
     return 64;
 }
 
@@ -103,18 +108,24 @@ struct Pad {
 } // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);  // log ao vivo, mesmo redirecionado
     std::string campaign_path, stage_id;
     int scale = 3;
+    int fill = 0, display = 0;
     std::string pad_choice;  // vazio: primeiro controle reconhecido
     RomLibrary library;
     library.set_cache_file(default_rom_cache_file());
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if ((arg == "--stage" || arg == "--rom-dir" || arg == "--scale" || arg == "--pad") && i + 1 < argc) {
+        if ((arg == "--stage" || arg == "--rom-dir" || arg == "--scale" || arg == "--pad" || arg == "--fill" ||
+             arg == "--display") &&
+            i + 1 < argc) {
             const std::string v = argv[++i];
             if (arg == "--stage") stage_id = v;
             else if (arg == "--pad") pad_choice = v;
             else if (arg == "--rom-dir") library.add_dir(v);
+            else if (arg == "--fill") fill = std::clamp(std::atoi(v.c_str()), 10, 100);
+            else if (arg == "--display") display = std::max(0, std::atoi(v.c_str()));
             else scale = std::max(1, std::atoi(v.c_str()));
         } else if (!arg.empty() && arg[0] != '-' && campaign_path.empty()) {
             campaign_path = arg;
@@ -154,8 +165,22 @@ int main(int argc, char** argv) {
     session.core().get_framebuffer(fb_w, fb_h);
     if (fb_w == 0 || fb_h == 0) fb_w = 256, fb_h = 240;
 
-    SDL_Window* window = SDL_CreateWindow("retrox studio", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                          static_cast<int>(fb_w) * scale, static_cast<int>(fb_h) * scale,
+    if (display >= SDL_GetNumVideoDisplays()) display = 0;
+    int win_w = static_cast<int>(fb_w) * scale, win_h = static_cast<int>(fb_h) * scale;
+    SDL_Rect bounds{};
+    if (SDL_GetDisplayBounds(display, &bounds) == 0) {
+        std::printf("tela %d: %dx%d\n", display, bounds.w, bounds.h);
+        if (fill > 0) {
+            win_h = bounds.h * fill / 100;
+            win_w = win_h * static_cast<int>(fb_w) / static_cast<int>(fb_h);
+            if (win_w > bounds.w * fill / 100) {  // tela mais estreita que a imagem
+                win_w = bounds.w * fill / 100;
+                win_h = win_w * static_cast<int>(fb_h) / static_cast<int>(fb_w);
+            }
+        }
+    }
+    SDL_Window* window = SDL_CreateWindow("retrox studio", SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+                                          SDL_WINDOWPOS_CENTERED_DISPLAY(display), win_w, win_h,
                                           SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
     if (!renderer && window) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
