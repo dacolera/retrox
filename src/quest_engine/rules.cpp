@@ -57,6 +57,7 @@ constexpr NameEntry<ChainFlag> kFlags[] = {
     {ChainFlag::ADD_ADDRESS, "ADD_ADDRESS"},
     {ChainFlag::ADD_HITS, "ADD_HITS"},
     {ChainFlag::SUB_HITS, "SUB_HITS"},
+    {ChainFlag::RESET_NEXT_IF, "RESET_NEXT_IF"},
 };
 
 template <typename E, size_t N>

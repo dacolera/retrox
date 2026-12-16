@@ -73,18 +73,23 @@ def test_n64_translation_matches_ra_view_for_every_alignment():
     from ra.to_quest import map_operand
     rdram = bytes((i * 37 + 11) & 0xFF for i in range(64))  # RDRAM na ordem do console
     view = b"".join(rdram[i:i + 4][::-1] for i in range(0, 64, 4))  # visao do RA (palavras LE)
+    width = {"8bit": 1, "16bit": 2, "16bit_be": 2, "24bit": 3, "24bit_be": 3, "32bit": 4, "32bit_be": 4}
     checked = 0
-    for size in ("8bit", "16bit", "16bit_be", "24bit", "24bit_be", "32bit", "32bit_be"):
+    for size, n in width.items():
         for addr in range(16, 40):
             try:
                 real, qtype = map_operand("N64", addr, size)
             except UnsupportedError:
+                # So pode recusar o que de fato cruza a palavra de 32 bits.
+                assert addr % 4 + n > 4, (size, addr)
                 continue
             assert _quest_read(rdram, real, qtype) == _ra_read(view, addr, size), (size, addr)
             checked += 1
-    assert checked == 24 + 12 * 2 + 12 * 2 + 6 * 2  # 8 bits sempre; 16 em pares; 24 em %4 0/1; 32 alinhado
+    # Por palavra: 8 bits em 4 posicoes, 16 em 3, 24 em 2, 32 em 1 (6 palavras).
+    assert checked == 6 * (4 + 3 * 2 + 2 * 2 + 1 * 2)
+    assert map_operand("N64", 0x33B249, "16bit") == (0x33B249, "UINT16_BE")  # caso real (Hand Breaker)
     with pytest.raises(UnsupportedError):
-        map_operand("N64", 0x33B261, "16bit")  # impar cruza meia palavra
+        map_operand("N64", 0x33B263, "16bit")  # cruza palavra
     with pytest.raises(UnsupportedError):
         map_operand("N64", 0x33B262, "32bit")  # cruza palavra
 
@@ -139,7 +144,6 @@ def test_bcd_invert_bits():
 
 @pytest.mark.parametrize("mem", [
     "K:0xH0001_{recall}=1",      # remember
-    "Z:0xH0001=1_0xH0002=1.5.",  # resetnextif
     "fF0010=f1.5",               # float
     "0xH0002=1_0xH0001*2",        # aritmetica em condicao final
     "0xH2002=1",                 # fora do mapa
@@ -222,7 +226,7 @@ def test_pointer_n64_mask_and_offsets():
     assert w[1]["address"] == "0x00000006" and w[1]["type"] == "UINT16_BE"
     assert w[3]["address"] == "0x00000026" and w[3]["type"] == "UINT8"
     with pytest.raises(UnsupportedError):
-        rules("N64", "I:0xX33b1c8_0x 0003=1")  # 16 bits cruzando palavra
+        rules("N64", "I:0xX33b1c8_0x 0003=1")  # 16 bits cruzando palavra (offset 3)
 
 
 def test_pointer_chain_two_levels():
@@ -289,3 +293,22 @@ def test_teleport_hint_ignores_pointer_offsets(tmp_path):
     ).stdout
     stage = json.loads(out[: out.rindex("}") + 1])["stages"][0]
     assert stage["studio_teleport_hints"] == [{"address": "0x0004", "value": 7, "desc": "Current Stage [8bit]"}]
+
+
+def test_reset_next_if():
+    r, _ = rules("NES", "Z:0xH0001=1.2._N:0xH0003=1_0xH0002=1.5.")
+    w = r["win_conditions"]
+    assert w[0]["flag"] == "RESET_NEXT_IF" and w[0]["hits"] == 2
+    assert [c.get("flag") for c in w] == ["RESET_NEXT_IF", "AND_NEXT", None]
+    # Z: diante de um R: vai junto para a falha (pertence a mesma condicao logica).
+    r, _ = rules("NES", "0xH0009=1_Z:0xH0001=1_R:0xH0002=1.3.")
+    assert [c.get("flag") for c in r["fail_conditions"]] == ["RESET_NEXT_IF", None]
+
+
+def test_constant_source():
+    # Caso real (Super Metroid, Wall Jumping Ninja): B:131 com "=0" legado.
+    r, _ = rules("SNES", "0xH0001=1_B:131=0_0xH0a1c<=1.1.")
+    sub = r["win_conditions"][1]
+    assert sub == {"lhs_value": 131, "flag": "SUB_SOURCE", "desc": "RA: B:131=0"}
+    with pytest.raises(UnsupportedError):
+        rules("NES", "I:16_0xH0001=1")

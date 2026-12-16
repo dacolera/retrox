@@ -66,7 +66,7 @@
         "op": { "$ref": "#/$defs/op" },
         "value": { "$ref": "#/$defs/u32" },
         "rhs": { "$ref": "#/$defs/rhs" },
-        "flag": { "enum": ["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT", "ADD_ADDRESS", "ADD_HITS", "SUB_HITS"] },
+        "flag": { "enum": ["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT", "ADD_ADDRESS", "ADD_HITS", "SUB_HITS", "RESET_NEXT_IF"] },
         "hits": { "type": "integer", "minimum": 0 },
         "desc": { "type": "string" }
       },

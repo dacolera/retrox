@@ -512,6 +512,153 @@ void test_add_hits() {
     }
 }
 
+void test_reset_next_if() {
+    std::string err;
+    const auto Z = ChainFlag::RESET_NEXT_IF;
+    // Z:x=1_y=1.3. : x zera a contagem de y, sem reiniciar a etapa.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, Z),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 3)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[2] = 1;
+        CHECK(w.step(core) == V::Running);  // 1
+        CHECK(w.step(core) == V::Running);  // 2
+        core.le[1] = 1;
+        CHECK(w.step(core) == V::Running);  // zerou (e nao e falha)
+        core.le[1] = 0;
+        CHECK(w.step(core) == V::Running);  // 1
+        CHECK(w.step(core) == V::Running);  // 2
+        CHECK(w.step(core) == V::Win);      // 3
+    }
+    // O Z: com hits proprios so dispara na meta: Z:x=1.2._y=1.3.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 2, Z),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 3)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[1] = 1;
+        core.le[2] = 1;
+        CHECK(w.step(core) == V::Running);  // Z 1/2, y 1
+        CHECK(w.step(core) == V::Running);  // Z 2/2 dispara: y zera
+        core.le[1] = 0;
+        CHECK(w.step(core) == V::Running);  // Z continua na meta (hits latched): y segue zerado
+        w.arm(core);                        // so o retry limpa o Z
+        for (int i = 0; i < 2; ++i) CHECK(w.step(core) == V::Running);
+        CHECK(w.step(core) == V::Win);
+    }
+    // O reset atravessa AND_NEXT: Z:x_N:a=1.5._b=1.2. (zera a e b; a sem hits aqui).
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, Z),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::AND_NEXT),
+                            cond(3, ValueType::UINT8, CompareOp::EQUALS, 1, 2)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[2] = core.le[3] = 1;
+        CHECK(w.step(core) == V::Running);  // b 1
+        core.le[1] = 1;
+        CHECK(w.step(core) == V::Running);  // reset chega ao b
+        core.le[1] = 0;
+        CHECK(w.step(core) == V::Running);  // b 1
+        CHECK(w.step(core) == V::Win);      // b 2
+    }
+    // O reset para no ADD_HITS: Z:x_C:a_b=1.2. zera so o a.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, Z),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::ADD_HITS),
+                            cond(3, ValueType::UINT8, CompareOp::EQUALS, 1, 2)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[3] = 1;
+        core.le[1] = 1;
+        CHECK(w.step(core) == V::Running);  // a zerado, b 1
+        CHECK(w.step(core) == V::Win);      // b 2 (nao foi zerado)
+    }
+    // Pausado nao conta nem zera.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, Z),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 2)};
+        r.pause_conditions = {cond(5, ValueType::UINT8, CompareOp::EQUALS, 1)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[2] = 1;
+        CHECK(w.step(core) == V::Running);  // 1
+        core.le[5] = core.le[1] = 1;
+        CHECK(w.step(core) == V::Paused);
+        core.le[5] = core.le[1] = 0;
+        CHECK(w.step(core) == V::Win);      // 2: o reset em pausa nao valeu
+    }
+    // Lista terminando em RESET_NEXT_IF e recusada.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, Z)};
+        MemoryWatcher w;
+        CHECK(!w.compile(r, core, &err));
+    }
+}
+
+// rcheevos soma fontes em 32 bits sem sinal: B:131 seguido de pose<=1 so vale
+// para as poses 131 e 132 (wall jump no Super Metroid), nunca para pose < 131.
+void test_unsigned_accumulator() {
+    std::string err;
+    RamCore core;
+    Rules r;
+    Condition k;
+    k.lhs.kind = OperandKind::VALUE;
+    k.lhs.value = 131;
+    k.flag = ChainFlag::SUB_SOURCE;
+    k.op = CompareOp::NONE;
+    r.win_conditions = {k, cond(7, ValueType::UINT8, CompareOp::LESS_EQ, 1)};
+    MemoryWatcher w;
+    CHECK(w.compile(r, core, &err));
+    w.arm(core);
+    for (uint32_t pose : {0u, 1u, 9u, 130u, 133u, 255u}) {
+        core.le[7] = static_cast<uint8_t>(pose);
+        CHECK(w.step(core) == V::Running);
+    }
+    core.le[7] = 131;
+    CHECK(w.step(core) == V::Win);
+    core.le[7] = 132;
+    CHECK(w.step(core) == V::Win);
+}
+
+// Hits num elo (caso real Hand Breaker, SM64): N:a=1.1._b=1 -> depois do
+// primeiro quadro com a, o elo fica verdadeiro e basta b.
+void test_hits_on_chain_link() {
+    std::string err;
+    RamCore core;
+    Rules r;
+    r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 1, ChainFlag::AND_NEXT),
+                        cond(2, ValueType::UINT8, CompareOp::EQUALS, 1)};
+    MemoryWatcher w;
+    CHECK(w.compile(r, core, &err));
+    w.arm(core);
+    core.le[2] = 1;
+    CHECK(w.step(core) == V::Running);  // b sem o elo
+    core.le[2] = 0;
+    core.le[1] = 1;
+    CHECK(w.step(core) == V::Running);  // elo trava
+    core.le[1] = 0;
+    core.le[2] = 1;
+    CHECK(w.step(core) == V::Win);      // a ja passou: basta b
+}
+
 void test_pointer_compile_errors() {
     std::string err;
     RamCore core;
@@ -548,5 +695,8 @@ int main() {
     test_arithmetic_sources();
     test_pointer_compile_errors();
     test_add_hits();
+    test_reset_next_if();
+    test_unsigned_accumulator();
+    test_hits_on_chain_link();
     return finish("memory_watcher");
 }
