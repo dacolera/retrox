@@ -11,6 +11,7 @@
 // num core novo e confere bit a bit. Um estado que nao se reproduz nao e
 // aceito (o quest_baker precisa conseguir refaze-lo depois).
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -43,6 +44,12 @@ public:
 
     // Volta ao power-on e zera o replay.
     void power_on();
+    // Volta no tempo: restaura o retrato anterior (um a cada kRewindStep
+    // quadros, ate kRewindDepth retratos) e corta o replay no mesmo ponto,
+    // entao o estado continua reproduzivel. Chamado de novo, volta mais.
+    bool rewind();
+    static constexpr uint64_t kRewindStep = 30;
+    static constexpr size_t kRewindDepth = 1200;  // 10 minutos a 60 quadros/s
     // Escreve um byte na RAM e registra no replay.
     void poke(uint32_t address, uint8_t value);
     // Aplica todos os studio_teleport_hints da etapa. Devolve quantos.
@@ -68,6 +75,13 @@ public:
 
 private:
     void run(const InputFrame& input);
+    void remember();
+    struct Snapshot {
+        std::vector<uint8_t> state;
+        std::vector<ScriptStep> steps;
+        uint64_t frames = 0;
+    };
+    std::deque<Snapshot> history_;
     bool rebuild_from_replay(const std::vector<ScriptStep>& steps, std::vector<uint8_t>& state, std::string* error);
     std::vector<std::string> replay_header() const;
 

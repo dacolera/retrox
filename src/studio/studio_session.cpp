@@ -49,11 +49,38 @@ void StudioSession::power_on() {
     replay_.clear();
     rules_state_ = rules_ok_ ? RulesState::Off : RulesState::Invalid;
     fail_index_ = -1;
+    history_.clear();
+    remember();
+}
+
+void StudioSession::remember() {
+    Snapshot snap;
+    snap.state.resize(core_->state_size());
+    core_->serialize(snap.state);
+    snap.steps = replay_.steps();
+    snap.frames = replay_.frames();
+    history_.push_back(std::move(snap));
+    if (history_.size() > kRewindDepth) history_.pop_front();
+}
+
+bool StudioSession::rewind() {
+    // O retrato do quadro atual nao volta nada: descarta.
+    while (history_.size() > 1 && history_.back().frames >= replay_.frames()) history_.pop_back();
+    if (history_.empty() || history_.back().frames > replay_.frames()) return false;
+    const Snapshot& snap = history_.back();
+    if (snap.frames == replay_.frames()) return false;  // ja no retrato mais antigo
+    core_->unserialize(snap.state);
+    replay_.assign(snap.steps);
+    // O watcher nao volta junto: as regras desligam ate o proximo F6.
+    rules_state_ = rules_ok_ ? RulesState::Off : RulesState::Invalid;
+    fail_index_ = -1;
+    return true;
 }
 
 void StudioSession::run(const InputFrame& input) {
     replay_.frame(input.port[0].buttons);
     core_->run_frame(input, true);
+    if (replay_.frames() % kRewindStep == 0) remember();
     if (rules_state_ == RulesState::Off || rules_state_ == RulesState::Invalid) return;
     // Vitoria e falha ficam travadas ate o proximo arm_rules(): no Studio o
     // jogo continua livre, so o painel mostra o que a etapa teria decidido.
@@ -178,6 +205,8 @@ bool StudioSession::load_stage(std::string* message) {
     }
     replay_.assign(steps);
     rules_state_ = rules_ok_ ? RulesState::Off : RulesState::Invalid;
+    history_.clear();
+    remember();
     if (message) *message = "etapa carregada: quadro " + std::to_string(replay_.frames());
     return true;
 }
