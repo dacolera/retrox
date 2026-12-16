@@ -113,10 +113,14 @@ def main(argv=None) -> int:
 
     used = relevant_notes(notes, conv.ra_addresses, include_location=False)
     # Valor exigido pela propria regra (ex.: sala == 11) vira sugestao de teleporte.
+    # Condicao depois de ADD_ADDRESS usa offset, nao endereco: nunca vira teleporte.
     required = {}
+    indirect = False
     for c in conv.rules.get("win_conditions", []):
-        if c.get("op") == "EQUALS" and "address" in c and "value" in c and c.get("type") == "UINT8" and "mod" not in c:
+        if (not indirect and c.get("op") == "EQUALS" and "address" in c and "value" in c
+                and c.get("type") == "UINT8" and "mod" not in c):
             required[c["address"]] = c["value"]
+        indirect = c.get("flag") == "ADD_ADDRESS"
     hints = []
     for n in location_candidates(notes):
         if n.address not in conv.ra_addresses:

@@ -31,7 +31,8 @@
     },
     "op": {
       "enum": ["EQUALS", "NOT_EQUALS", "GREATER_THAN", "LESS_THAN", "GREATER_EQ", "LESS_EQ", "CHANGED",
-               "INCREASED", "DECREASED", "BIT_SET"]
+               "INCREASED", "DECREASED", "BIT_SET", "MULTIPLY", "DIVIDE", "BITWISE_AND", "BITWISE_XOR", "MODULO",
+               "ADD", "SUBTRACT"]
     },
     "mem_operand": {
       "type": "object",
@@ -65,7 +66,7 @@
         "op": { "$ref": "#/$defs/op" },
         "value": { "$ref": "#/$defs/u32" },
         "rhs": { "$ref": "#/$defs/rhs" },
-        "flag": { "enum": ["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT"] },
+        "flag": { "enum": ["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT", "ADD_ADDRESS", "ADD_HITS", "SUB_HITS"] },
         "hits": { "type": "integer", "minimum": 0 },
         "desc": { "type": "string" }
       },

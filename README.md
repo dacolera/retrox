@@ -58,7 +58,15 @@ Uma condição tem forma curta (`address`, `type`, `op`, `value`) e forma estend
 - `rhs`: outro endereço do lado direito;
 - `lhs_value`: constante do lado esquerdo;
 - `hits`: precisa ficar verdadeira por N quadros;
-- `flag`: `ADD_SOURCE`, `SUB_SOURCE`, `AND_NEXT` ou `OR_NEXT`.
+- `flag`: `ADD_SOURCE`, `SUB_SOURCE`, `AND_NEXT`, `OR_NEXT`, `ADD_ADDRESS`, `ADD_HITS` ou `SUB_HITS`.
+
+As três famílias de flag seguem a semântica do rcheevos:
+
+- **Ponteiros (`ADD_ADDRESS`):** a condição lê um valor que é somado aos endereços da condição seguinte, que passam a ser offsets. Vários `ADD_ADDRESS` em sequência seguem uma cadeia de ponteiros.
+- **Aritmética:** `ADD_SOURCE`, `SUB_SOURCE` e `ADD_ADDRESS` aceitam `op` aritmético (`MULTIPLY`, `DIVIDE`, `BITWISE_AND`, `BITWISE_XOR`, `MODULO`, `ADD`, `SUBTRACT`) com `value` ou `rhs`. É assim que o N64 aplica a máscara `& 0x1FFFFFFF` num ponteiro.
+- **Hits somados (`ADD_HITS`, `SUB_HITS`):** somam ou subtraem os hits da condição no total da próxima condição final que tenha `hits`.
+
+Ponteiros mudam de endereço em tempo de execução. Por isso o MemoryWatcher lê toda a memória numa passada própria a cada quadro, inclusive em pausa, para o delta nunca ficar velho, e só depois avalia as condições. Leitura fora das regiões do core devolve 0.
 
 Falha e vitória no mesmo quadro contam como falha.
 
@@ -84,11 +92,14 @@ Conversão (`ra/to_quest.py`):
   - `d`, `p`, `b`, `~`;
   - hits;
   - `A:`, `B:`, `N:`, `O:`;
+  - `I:` (ponteiros), inclusive em cadeia, e aritmética em `A:`, `B:` e `I:`;
+  - `C:` e `D:` (AddHits e SubHits);
+  - comparação em `A:`, `B:` ou `I:`, resto de conjuntos antigos: é descartada, como o rcheevos faz;
   - `R:` vira falha e `P:` vira pausa;
   - `T:` e alt groups;
   - constantes como `1=1` e `0=1`.
 - **Viram condição comum, com aviso:** `M:`, `G:` e `Q:`. O progresso é ignorado.
-- **Recusado com erro explícito:** `I:` (ponteiros), `K:`/`{recall}`, `C:`/`D:`, `Z:`, floats, aritmética e endereços fora do mapa ([docs/memory_maps.md](docs/memory_maps.md)).
+- **Recusado com erro explícito:** `K:`/`{recall}`, `Z:`, floats, aritmética numa condição final e endereços fixos fora do mapa ([docs/memory_maps.md](docs/memory_maps.md)). Offsets depois de `I:` não passam pela checagem de faixa, porque o endereço final só existe em execução.
 
 O MD5 segue a normalização do RA, que difere um pouco da do playtendo: no NES o trainer não é removido, e no SNES o header é detectado por `% 0x2000`. O SHA-1 (`rom_sha1`) segue o playtendo.
 
@@ -101,11 +112,11 @@ Achados do teste com a API real (Super Metroid):
 
   | Jogo | Conquistas | Leaderboards | Principal motivo de recusa |
   |---|---|---|---|
-  | Super Metroid (SNES) | 70/79 | 6/6 | ResetNextIf e aritmética |
+  | Super Metroid (SNES) | 73/79 | 6/6 | ResetNextIf (4) |
   | Mega Man 2 (NES) | 104/105 | sem leaderboards | só ResetIf |
-  | Super Mario 64 (N64) | 117/166 | 8/8 | 31 com ponteiros (`I:`) e 16 com AddSource com operador |
+  | Super Mario 64 (N64) | 163/166 | 8/8 | ResetNextIf (2) |
 
-  Os ponteiros são o próximo item da DSL, porque o N64 depende deles.
+  Antes dos ponteiros, o Super Mario 64 ficava em 117/166. Das 30 conquistas com `I:` que agora convertem, todas usam também `C:`, por isso AddHits entrou junto. As 354 etapas convertidas (conquistas e leaderboards dos três jogos) compilam e rodam no MemoryWatcher C++.
 - **ResetIf nem sempre é morte.** No Super Metroid, por exemplo, há proteções do RA contra reset (`0x0000 = 0x5555`). O conversor avisa sempre que um ResetIf vira falha, para a curadoria conferir.
 
 ```sh

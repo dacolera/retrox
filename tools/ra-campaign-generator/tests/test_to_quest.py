@@ -138,12 +138,10 @@ def test_bcd_invert_bits():
 
 
 @pytest.mark.parametrize("mem", [
-    "I:0xX0010_0xH0004=1",       # ponteiro
     "K:0xH0001_{recall}=1",      # remember
-    "C:0xH0001=1_0xH0002=1.5.",  # addhits
     "Z:0xH0001=1_0xH0002=1.5.",  # resetnextif
     "fF0010=f1.5",               # float
-    "A:0xH0001*2_0xH0002=4",     # aritmetica
+    "0xH0002=1_0xH0001*2",        # aritmetica em condicao final
     "0xH2002=1",                 # fora do mapa
 ])
 def test_unsupported_is_explicit(mem):
@@ -203,3 +201,91 @@ def test_curation_drop_and_extra_fail():
                                 drop=["0xH0003=1"], extra_fail=["0xH0004=0"])
     assert [c["address"] for c in conv.rules["win_conditions"]] == ["0x0002"]
     assert [c["address"] for c in conv.rules["fail_conditions"]] == ["0x0001", "0x0004"]
+
+
+def test_pointer_chain_nes():
+    r, _ = rules("NES", "I:0xH0010_0xH0004=1")
+    w = r["win_conditions"]
+    assert w[0] == {"address": "0x0010", "type": "UINT8", "flag": "ADD_ADDRESS", "desc": "RA: I:0xH0010"}
+    # O offset nao passa pelo mapa de espelhos nem pela checagem de faixa.
+    assert w[1]["address"] == "0x0004" and "flag" not in w[1]
+
+
+def test_pointer_n64_mask_and_offsets():
+    # Padrao tipico do N64: ponteiro de 32 bits mascarado, offset de struct.
+    r, _ = rules("N64", "I:0xX33b1c8&536870911_0x 0004=2_I:0xX33b1c8&536870911_0xH0025=1")
+    w = r["win_conditions"]
+    p = w[0]
+    assert p["flag"] == "ADD_ADDRESS" and p["op"] == "BITWISE_AND" and p["value"] == 0x1FFFFFFF
+    assert p["address"] == "0x0033B1C8" and p["type"] == "UINT32_BE"
+    # 16 bits LE no offset 4 -> UINT16_BE no offset 6; 8 bits no offset 0x25 -> 0x26.
+    assert w[1]["address"] == "0x00000006" and w[1]["type"] == "UINT16_BE"
+    assert w[3]["address"] == "0x00000026" and w[3]["type"] == "UINT8"
+    with pytest.raises(UnsupportedError):
+        rules("N64", "I:0xX33b1c8_0x 0003=1")  # 16 bits cruzando palavra
+
+
+def test_pointer_chain_two_levels():
+    r, _ = rules("SNES", "I:0x 0010_I:0x 0002_0xH0001=9")
+    w = r["win_conditions"]
+    assert [c.get("flag") for c in w] == ["ADD_ADDRESS", "ADD_ADDRESS", None]
+    assert w[0]["address"] == "0x7E0010"  # primeiro elo e endereco fixo
+    assert w[1]["address"] == "0x7E0002"  # offsets do SNES tambem sao relativos a WRAM
+    assert w[2]["address"] == "0x7E0001"
+
+
+def test_arithmetic_in_sources():
+    r, _ = rules("NES", "A:0xH0001*60_B:0xH0003&0xH0004_0xH0002=125")
+    w = r["win_conditions"]
+    assert w[0]["op"] == "MULTIPLY" and w[0]["value"] == 60 and w[0]["flag"] == "ADD_SOURCE"
+    assert w[1]["op"] == "BITWISE_AND" and w[1]["rhs"]["address"] == "0x0004"
+
+
+def test_pointer_offsets_not_in_ra_addresses():
+    conv = memaddr_to_rules("NES", "I:0xH0010_0xH0004=1_0xH0020=2")
+    assert conv.ra_addresses == [0x10, 0x20]
+
+
+def test_add_hits_and_sub_hits():
+    r, _ = rules("NES", "C:0xH0001=1.1._D:0xH0002=1_0=1.3.")
+    w = r["win_conditions"]
+    assert w[0]["flag"] == "ADD_HITS" and w[0]["hits"] == 1
+    assert w[1]["flag"] == "SUB_HITS" and "hits" not in w[1]
+    assert w[2] == {"lhs_value": 0, "op": "EQUALS", "value": 1, "hits": 3, "desc": "RA: 0=1.3."}
+
+
+def test_add_hits_chain_routes_by_terminal():
+    # A cadeia C: pertence a condicao final: com R: ela inteira vira falha.
+    r, _ = rules("NES", "0xH0005=1_C:0xH0001=1_R:0xH0002=1.2.")
+    assert [c.get("flag") for c in r["fail_conditions"]] == ["ADD_HITS", None]
+
+
+def test_legacy_comparison_on_source_is_ignored():
+    # Conjuntos antigos gravavam "=0" em A:/I: (o rcheevos descarta).
+    r, _ = rules("NES", "A:0xH0001=0_I:0xH0010=0_0xH0002=3")
+    w = r["win_conditions"]
+    assert "op" not in w[0] and "value" not in w[0]
+    assert "op" not in w[1] and w[1]["flag"] == "ADD_ADDRESS"
+
+
+def test_teleport_hint_ignores_pointer_offsets(tmp_path):
+    """Um offset depois de I: nunca vira teleporte, mesmo coincidindo com uma nota."""
+    import json, subprocess, sys
+    from conftest import ROOT
+    bundle = {
+        "system": "NES", "console_id": 7, "game": {"ID": 1, "Title": "Teste"},
+        "achievements": [{"id": 1, "title": "a", "description": "", "points": 5,
+                          "mem_addr": "0xH0004=7_I:0xH0010_0xH0004=3", "source": "patch"}],
+        "leaderboards": [], "rich_presence": "",
+        "code_notes": [{"address": "0x0004", "size": 1, "note": "Current Stage [8bit]"},
+                       {"address": "0x0010", "size": 1, "note": "Pointer to object [8bit]"}],
+    }
+    path = tmp_path / "bundle.json"
+    path.write_text(json.dumps(bundle), encoding="utf-8")
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/02_convert_rules.py"), "--bundle", str(path),
+         "--achievement", "1", "--out", "/dev/stdout"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    stage = json.loads(out[: out.rindex("}") + 1])["stages"][0]
+    assert stage["studio_teleport_hints"] == [{"address": "0x0004", "value": 7, "desc": "Current Stage [8bit]"}]

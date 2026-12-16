@@ -1,11 +1,15 @@
 """Conversao deterministica da AST do RetroAchievements para a DSL do Quest Engine.
 
-Regras de rota (por condicao logica = cadeia de A:/B:/N:/O: + condicao final):
+Regras de rota (por condicao logica = cadeia de A:/B:/I:/C:/D:/N:/O: + condicao final):
   - sem flag, T:, M:, G:, Q:  -> win_conditions (nucleo) ou win_alt_groups (alt)
   - R: (ResetIf)              -> fail_conditions
   - P: (PauseIf)              -> pause_conditions
-Nao suportado (erro explicito, nada convertido pela metade): I: (ponteiro),
-K:/{recall}, C:/D: (AddHits/SubHits), Z: (ResetNextIf), floats, aritmetica.
+Ponteiros (I: AddAddress) viram ADD_ADDRESS; a condicao seguinte usa offsets.
+Aritmetica (*, /, &, ^, %, +, -) vale em A:, B: e I:, como no RA. Comparacao
+em A:/B:/I: e ignorada, como o rcheevos faz com conjuntos antigos.
+C:/D: (AddHits/SubHits) viram ADD_HITS/SUB_HITS.
+Nao suportado (erro explicito, nada convertido pela metade): K:/{recall},
+Z: (ResetNextIf), floats, aritmetica em condicao final.
 
 Enderecos (mapa canonico do retrox, docs/memory_maps.md):
   - NES:  RA 0x0000-0x1FFF -> RAM interna 0x0000-0x07FF (espelhos dobrados);
@@ -56,13 +60,14 @@ CMP_TO_OP = {
 DELTA_SUGAR = {"!=": "CHANGED", ">": "INCREASED", "<": "DECREASED"}
 # Forma invertida do RA: "d0xH10>0xH10" = o valor anterior era maior = DECREASED.
 DELTA_SUGAR_REVERSED = {"!=": "CHANGED", ">": "DECREASED", "<": "INCREASED"}
-CHAIN_FLAGS = {"A": "ADD_SOURCE", "B": "SUB_SOURCE", "N": "AND_NEXT", "O": "OR_NEXT"}
+CHAIN_FLAGS = {"A": "ADD_SOURCE", "B": "SUB_SOURCE", "N": "AND_NEXT", "O": "OR_NEXT", "I": "ADD_ADDRESS",
+               "C": "ADD_HITS", "D": "SUB_HITS"}
+SOURCE_OUT = {"ADD_SOURCE", "SUB_SOURCE", "ADD_ADDRESS"}
+ARITH_TO_OP = {"*": "MULTIPLY", "/": "DIVIDE", "&": "BITWISE_AND", "^": "BITWISE_XOR", "%": "MODULO",
+               "+": "ADD", "-": "SUBTRACT"}
 WIN_FLAGS = {None, "T", "M", "G", "Q"}
 UNSUPPORTED_FLAGS = {
-    "I": "AddAddress (ponteiros)",
     "K": "Remember/Recall",
-    "C": "AddHits",
-    "D": "SubHits",
     "Z": "ResetNextIf",
 }
 
@@ -131,14 +136,36 @@ def map_operand(system: str, address: int, size: str):
     return normalize_address(system, address, nbytes), SIZE_TO_TYPE[size]
 
 
+def map_indirect(system: str, offset: int, size: str):
+    """Offset depois de um ponteiro (I:) -> (offset logico, tipo).
+
+    O endereco final e ponteiro + offset, calculado em execucao. A traducao do
+    offset vale enquanto o ponteiro aponta para o inicio de uma palavra de 32
+    bits (no N64, ponteiros de struct sao alinhados), e nao ha checagem de
+    faixa: o motor le 0 fora das regioes, como o RA.
+    """
+    if size not in SIZE_TO_TYPE:
+        raise UnsupportedError(f"tamanho de memoria nao suportado: {size}")
+    if system == "N64":
+        if size in _N64_WIDE:
+            offsets, real, qtype = _N64_WIDE[size]
+            if offset % 4 not in offsets:
+                raise UnsupportedError(f"N64: offset de ponteiro 0x{offset:X} desalinhado para {size}")
+            return real(offset), qtype
+        return offset ^ 3, SIZE_TO_TYPE[size]
+    if system == "SNES":
+        return 0x7E0000 + offset, SIZE_TO_TYPE[size]  # ponteiros do RA sao relativos a WRAM
+    return offset, SIZE_TO_TYPE[size]
+
+
 def format_address(system: str, address: int) -> str:
     return f"0x{address:0{ADDRESS_WIDTH.get(system, 6)}X}"
 
 
-def _mem_fields(system: str, op: Operand) -> Dict:
+def _mem_fields(system: str, op: Operand, indirect: bool = False) -> Dict:
     if op.is_float_mem:
         raise UnsupportedError(f"leitura float ({op.size}) nao suportada")
-    address, qtype = map_operand(system, op.address, op.size)
+    address, qtype = (map_indirect if indirect else map_operand)(system, op.address, op.size)
     out = {"address": format_address(system, address), "type": qtype}
     if op.modifier == "delta":
         out["mod"] = "delta"
@@ -172,24 +199,33 @@ def _constant_result(c: Condition) -> bool:
     return {"=": a == b, "!=": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[c.op]
 
 
-def convert_condition(system: str, c: Condition, flag_out: Optional[str]) -> Dict:
-    """Uma condicao RA -> objeto de condicao do campaign.json."""
+def convert_condition(system: str, c: Condition, flag_out: Optional[str], indirect: bool = False) -> Dict:
+    """Uma condicao RA -> objeto de condicao do campaign.json.
+
+    indirect: a condicao anterior foi I: (os enderecos desta sao offsets).
+    """
     if c.flag in UNSUPPORTED_FLAGS:
         raise UnsupportedError(f"flag {c.flag}: {UNSUPPORTED_FLAGS[c.flag]} nao suportada ('{c.text}')")
-    if c.is_arithmetic:
-        raise UnsupportedError(f"aritmetica '{c.op}' em condicao nao suportada ('{c.text}')")
+    source = flag_out in SOURCE_OUT
+    if c.is_arithmetic and not source:
+        raise UnsupportedError(f"aritmetica '{c.op}' em condicao final nao suportada ('{c.text}')")
     out: Dict = {}
     if c.lhs.is_mem:
-        out.update(_mem_fields(system, c.lhs))
+        out.update(_mem_fields(system, c.lhs, indirect))
     else:
         out["lhs_value"] = _const(c.lhs)
 
-    source = flag_out in ("ADD_SOURCE", "SUB_SOURCE")
     if source:
-        if c.op is not None:
-            raise UnsupportedError(f"AddSource/SubSource com operador nao suportado ('{c.text}')")
         if not c.lhs.is_mem:
-            raise UnsupportedError(f"AddSource/SubSource de constante nao suportado ('{c.text}')")
+            raise UnsupportedError(f"AddSource/SubSource/AddAddress de constante nao suportado ('{c.text}')")
+        # Comparacao aqui e resto de conjunto antigo: o rcheevos a descarta
+        # (rc_condition.c, "legacy achievements"), e o conversor tambem.
+        if c.op is not None and c.is_arithmetic:
+            out["op"] = ARITH_TO_OP[c.op]
+            if c.rhs.is_mem:
+                out["rhs"] = _mem_fields(system, c.rhs, indirect)
+            else:
+                out["value"] = _const(c.rhs)
     else:
         if not c.is_comparison or c.rhs is None:
             raise UnsupportedError(f"condicao sem comparacao ('{c.text}')")
@@ -211,7 +247,7 @@ def convert_condition(system: str, c: Condition, flag_out: Optional[str]) -> Dic
         else:
             out["op"] = CMP_TO_OP[c.op]
             if rhs.is_mem:
-                out["rhs"] = _mem_fields(system, rhs)
+                out["rhs"] = _mem_fields(system, rhs, indirect)
             else:
                 out["value"] = _const(rhs)
     if c.hits:
@@ -238,10 +274,26 @@ def _units(group: List[Condition]) -> List[Tuple[List[Condition], Optional[str]]
 
 def _convert_unit(system: str, chain: List[Condition]) -> List[Dict]:
     out = []
+    indirect = False
     for i, c in enumerate(chain):
         last = i == len(chain) - 1
-        out.append(convert_condition(system, c, None if last else CHAIN_FLAGS[c.flag]))
+        out.append(convert_condition(system, c, None if last else CHAIN_FLAGS[c.flag], indirect))
+        indirect = c.flag == "I"
     return out
+
+
+def _static_addresses(trig: Trigger) -> List[int]:
+    """Enderecos RA fixos (offsets depois de I: ficam de fora: nao sao enderecos)."""
+    addrs = set()
+    for group in [trig.core] + trig.alts:
+        indirect = False
+        for c in group:
+            if not indirect:
+                for op in (c.lhs, c.rhs):
+                    if op is not None and op.is_mem:
+                        addrs.add(op.address)
+            indirect = c.flag == "I"
+    return sorted(addrs)
 
 
 def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
@@ -294,8 +346,7 @@ def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
         rules["fail_conditions"] = fail
     if pause:
         rules["pause_conditions"] = pause
-    addrs = sorted({op.address for c in trig.all_conditions() for op in (c.lhs, c.rhs) if op is not None and op.is_mem})
-    return Conversion(rules=rules, warnings=warnings, ra_addresses=addrs)
+    return Conversion(rules=rules, warnings=warnings, ra_addresses=_static_addresses(trig))
 
 
 def drop_conditions(trig: Trigger, drop: List[str], used: Optional[set] = None) -> Trigger:

@@ -1,8 +1,10 @@
 // Loader do campaign.json: arquivos do repositorio e casos invalidos.
 #include <string>
+#include <vector>
 
 #include "check.hpp"
 #include "quest_engine/campaign.hpp"
+#include "quest_engine/memory_watcher.hpp"
 
 using namespace retrox;
 
@@ -79,6 +81,100 @@ void test_extended_forms() {
     CHECK(r.pause_conditions[0].lhs.kind == OperandKind::PRIOR);
 }
 
+void test_pointer_forms() {
+    Campaign c;
+    CHECK(parse_ok(wrap_rules(R"({
+        "win_conditions": [
+          {"address": "0x40", "type": "UINT32_BE", "flag": "ADD_ADDRESS", "op": "BITWISE_AND", "value": "0x1FFFFFFF"},
+          {"address": "0x10", "flag": "ADD_SOURCE", "op": "MULTIPLY", "rhs": {"address": "0x11"}},
+          {"address": "0x12", "op": "EQUALS", "value": 3}
+        ]})"), c));
+    const auto& w = c.stages[0].rules.win_conditions;
+    CHECK(w[0].flag == ChainFlag::ADD_ADDRESS && w[0].op == CompareOp::BITWISE_AND);
+    CHECK_EQ(w[0].rhs.value, 0x1FFFFFFFu);
+    CHECK(w[1].op == CompareOp::MULTIPLY && w[1].rhs.kind == OperandKind::MEM);
+    // Aritmetica fora de fonte, comparacao em ADD_ADDRESS e aritmetica sem lado direito.
+    CHECK(!parse_error(wrap_rules(R"({"win_conditions":[{"address":"0x10","op":"MULTIPLY","value":2}]})")).empty());
+    CHECK(!parse_error(wrap_rules(R"({"win_conditions":[{"address":"0x10","flag":"ADD_ADDRESS","op":"EQUALS","value":2},{"address":0,"op":"EQUALS","value":0}]})")).empty());
+    CHECK(!parse_error(wrap_rules(R"({"win_conditions":[{"address":"0x10","flag":"ADD_ADDRESS","op":"BITWISE_AND"},{"address":0,"op":"EQUALS","value":0}]})")).empty());
+}
+
+// RDRAM de 8 MB na ordem do console (big-endian), como o Pandora vai expor.
+struct FakeN64 : IRetroCore {
+    std::vector<uint8_t> ram = std::vector<uint8_t>(0x800000, 0);
+    MemoryRegion region{"RDRAM", 0x0, 0x800000, Endian::Big};
+    SystemType get_system_type() const override { return SystemType::N64; }
+    bool load_content(std::span<const uint8_t>) override { return true; }
+    void reset(bool) override {}
+    void run_frame(const InputFrame&, bool) override {}
+    AvInfo av_info() const override { return {}; }
+    size_t state_size() const override { return 0; }
+    bool serialize(std::span<uint8_t>) const override { return true; }
+    bool unserialize(std::span<const uint8_t>) override { return true; }
+    std::span<const MemoryRegion> get_memory_regions() const override { return {&region, 1}; }
+    uint8_t read_mem8(uint32_t a) const override { return a < ram.size() ? ram[a] : 0; }
+    void write_mem8(uint32_t a, uint8_t v) override {
+        if (a < ram.size()) ram[a] = v;
+    }
+    const uint32_t* get_framebuffer(uint32_t& w, uint32_t& h) const override {
+        w = h = 0;
+        return nullptr;
+    }
+    std::span<const int16_t> get_audio_samples() const override { return {}; }
+    void be32(uint32_t a, uint32_t v) {
+        for (int i = 0; i < 4; ++i) ram[a + i] = static_cast<uint8_t>(v >> (24 - 8 * i));
+    }
+    void be16(uint32_t a, uint16_t v) {
+        ram[a] = static_cast<uint8_t>(v >> 8);
+        ram[a + 1] = static_cast<uint8_t>(v);
+    }
+    // Objeto "Power Star" do SM64 (offsets reais da struct Object).
+    void star(uint32_t at, uint8_t star_id) {
+        ram[at + 0x188] = star_id;     // byte alto de oBehParams
+        be32(at + 0x20C, 0x800EEFE4);  // behavior = bhvStar
+        be32(at + 0x14C, 0);           // oAction
+    }
+};
+
+// Conquista real "Hot Bully" (SM64, RA 72259) convertida pelo pipeline Python:
+// ponteiros (I:) para o objeto estrela, AddHits (C:) e terminal 0!=0.2.
+void test_real_pointer_achievement() {
+    Campaign c;
+    std::string err;
+    CHECK(load_campaign_file(kSource + "/tests/data/ra_pointer_campaign.json", c, &err));
+    if (c.stages.empty()) return;
+    const Rules& rules = c.stages[0].rules;
+
+    FakeN64 n64;
+    n64.ram[0x32DDF9] = 22;  // Lethal Lava Land
+    n64.ram[0x33B21E] = 8;   // HP
+    MemoryWatcher w;
+    CHECK(w.compile(rules, n64, &err));
+    w.arm(n64);
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Running);
+
+    n64.be16(0x33B17E, 6436);  // animacao de inicio (hit latched)
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Running);
+
+    n64.star(0x200000, 0);  // estrela do primeiro Big Bully aparece
+    n64.be32(0x32DF24, 0x80200000);
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Running);  // 1 de 2
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Running);  // ponteiro parado nao conta de novo
+
+    n64.star(0x210000, 7);  // outra estrela qualquer: nao conta
+    n64.be32(0x32DF24, 0x80210000);
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Running);
+
+    n64.star(0x220000, 1);  // estrela do segundo Big Bully
+    n64.be32(0x32DF24, 0x80220000);
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Win);
+
+    // Dano no meio do caminho derruba a tentativa.
+    w.arm(n64);
+    n64.ram[0x33B21E] = 7;
+    CHECK(w.step(n64) == MemoryWatcher::Verdict::Fail);
+}
+
 void test_errors() {
     CHECK(parse_error("{") == "JSON invalido");
     CHECK(parse_error(R"({"campaign_id":"t","title":"t","stages":[]})").find("stages") != std::string::npos);
@@ -108,6 +204,8 @@ void test_errors() {
 int main() {
     test_repo_files();
     test_extended_forms();
+    test_pointer_forms();
+    test_real_pointer_achievement();
     test_errors();
     return finish("campaign");
 }

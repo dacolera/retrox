@@ -6,6 +6,20 @@
 // encadeiam o resultado com a proxima. A primeira condicao sem flag fecha uma
 // "condicao logica" (e e nela que valem os hits).
 //
+// Ponteiros: uma condicao ADD_ADDRESS calcula um valor (com aritmetica opcional,
+// ex.: BITWISE_AND 0x1FFFFFFF) que e somado ao endereco de todos os operandos de
+// memoria da condicao seguinte, que passam a ser offsets. Varios ADD_ADDRESS em
+// sequencia seguem a cadeia (cada um le pelo ponteiro do anterior).
+// ADD_SOURCE, SUB_SOURCE e ADD_ADDRESS aceitam "op" aritmetico com value ou rhs.
+//
+// Hits somados (como o rcheevos): toda condicao conta quantos quadros foi
+// verdadeira (ate a propria meta, se tiver). ADD_HITS soma essa contagem num
+// acumulador e SUB_HITS subtrai; a proxima condicao terminal COM meta de hits
+// e verdadeira quando os proprios hits + acumulador atingem a meta. Terminal
+// sem meta ignora o acumulador, que segue para a terminal seguinte (igual ao
+// rcheevos). AND_NEXT/OR_NEXT ligam so a condicao seguinte, entao um
+// ADD_HITS quebra a cadeia logica.
+//
 //  - win_conditions:   todas as condicoes logicas verdadeiras (E), e, se houver
 //                      win_alt_groups, pelo menos um grupo alternativo inteiro.
 //  - fail_conditions:  qualquer condicao logica verdadeira (OU).
@@ -36,9 +50,13 @@ enum class CompareOp : uint8_t {
     GREATER_THAN, LESS_THAN, GREATER_EQ, LESS_EQ,
     CHANGED, INCREASED, DECREASED,  // lado esquerdo contra o proprio valor do quadro anterior
     BIT_SET,                        // (esquerdo & direito) != 0
+    // Aritmetica: so em ADD_SOURCE, SUB_SOURCE e ADD_ADDRESS.
+    MULTIPLY, DIVIDE, BITWISE_AND, BITWISE_XOR, MODULO, ADD, SUBTRACT,
 };
 
-enum class ChainFlag : uint8_t { NONE, ADD_SOURCE, SUB_SOURCE, AND_NEXT, OR_NEXT };
+inline bool is_arithmetic(CompareOp op) { return op >= CompareOp::MULTIPLY; }
+
+enum class ChainFlag : uint8_t { NONE, ADD_SOURCE, SUB_SOURCE, AND_NEXT, OR_NEXT, ADD_ADDRESS, ADD_HITS, SUB_HITS };
 
 enum class OperandKind : uint8_t {
     VALUE,  // constante

@@ -39,6 +39,13 @@ constexpr NameEntry<CompareOp> kOps[] = {
     {CompareOp::INCREASED, "INCREASED"},
     {CompareOp::DECREASED, "DECREASED"},
     {CompareOp::BIT_SET, "BIT_SET"},
+    {CompareOp::MULTIPLY, "MULTIPLY"},
+    {CompareOp::DIVIDE, "DIVIDE"},
+    {CompareOp::BITWISE_AND, "BITWISE_AND"},
+    {CompareOp::BITWISE_XOR, "BITWISE_XOR"},
+    {CompareOp::MODULO, "MODULO"},
+    {CompareOp::ADD, "ADD"},
+    {CompareOp::SUBTRACT, "SUBTRACT"},
 };
 
 constexpr NameEntry<ChainFlag> kFlags[] = {
@@ -47,6 +54,9 @@ constexpr NameEntry<ChainFlag> kFlags[] = {
     {ChainFlag::SUB_SOURCE, "SUB_SOURCE"},
     {ChainFlag::AND_NEXT, "AND_NEXT"},
     {ChainFlag::OR_NEXT, "OR_NEXT"},
+    {ChainFlag::ADD_ADDRESS, "ADD_ADDRESS"},
+    {ChainFlag::ADD_HITS, "ADD_HITS"},
+    {ChainFlag::SUB_HITS, "SUB_HITS"},
 };
 
 template <typename E, size_t N>

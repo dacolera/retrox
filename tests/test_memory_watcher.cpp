@@ -286,6 +286,254 @@ void test_compile_errors() {
     CHECK(!w.compile(r, core, &err));  // sem vitoria
 }
 
+Condition src(uint32_t addr, ValueType t, ChainFlag flag, CompareOp op = CompareOp::NONE, uint32_t value = 0) {
+    Condition c = cond(addr, t, op, value, 0, flag);
+    return c;
+}
+
+void test_pointers() {
+    std::string err;
+    // Ponteiro simples: *(0x40) + 5 == 7
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                            cond(0x05, ValueType::UINT8, CompareOp::EQUALS, 7)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x40] = 0x80;
+        core.le[0x85] = 7;
+        w.arm(core);
+        CHECK(w.step(core) == V::Win);
+        core.le[0x40] = 0x90;  // ponteiro mudou: agora le 0x95
+        core.le[0x95] = 1;
+        CHECK(w.step(core) == V::Running);
+        core.le[0x95] = 7;
+        CHECK(w.step(core) == V::Win);
+    }
+    // Cadeia: P1 = *(0x40); P2 = *(P1 + 2); *(P2 + 1) == 9
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                            src(0x02, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                            cond(0x01, ValueType::UINT8, CompareOp::EQUALS, 9)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x40] = 0x50;
+        core.le[0x52] = 0x60;
+        core.le[0x61] = 9;
+        w.arm(core);
+        CHECK(w.step(core) == V::Win);
+        core.le[0x52] = 0x70;  // segundo elo mudou
+        CHECK(w.step(core) == V::Running);
+    }
+    // Mascara no ponteiro (como o & 0x1FFFFFFF do N64): (*(0x41) & 0x0F) + 0x10
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {src(0x41, ValueType::UINT8, ChainFlag::ADD_ADDRESS, CompareOp::BITWISE_AND, 0x0F),
+                            cond(0x10, ValueType::UINT8, CompareOp::EQUALS, 4)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x41] = 0xF3;
+        core.le[0x13] = 4;
+        w.arm(core);
+        CHECK(w.step(core) == V::Win);
+    }
+    // Delta num operando indireto (dano no HP apontado), avaliado em falha.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(0x00, ValueType::UINT8, CompareOp::EQUALS, 1)};
+        r.fail_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                             cond(0x00, ValueType::UINT8, CompareOp::DECREASED, 0)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x40] = 0x30;
+        core.le[0x30] = 8;
+        w.arm(core);
+        CHECK(w.step(core) == V::Running);
+        core.le[0x30] = 7;
+        CHECK(w.step(core) == V::Fail);
+    }
+    // Delta nao envelhece em pausa: o dano acontece pausado e nao dispara depois.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(0x00, ValueType::UINT8, CompareOp::EQUALS, 1)};
+        r.fail_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                             cond(0x00, ValueType::UINT8, CompareOp::DECREASED, 0)};
+        r.pause_conditions = {cond(0x50, ValueType::UINT8, CompareOp::EQUALS, 1)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x40] = 0x30;
+        core.le[0x30] = 8;
+        w.arm(core);
+        core.le[0x50] = 1;
+        core.le[0x30] = 7;
+        CHECK(w.step(core) == V::Paused);
+        core.le[0x50] = 0;
+        CHECK(w.step(core) == V::Running);
+    }
+    // Offset numa regiao big-endian: UINT16 sem sufixo segue a regiao do offset.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {src(0x42, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                            cond(0x1000, ValueType::UINT16, CompareOp::EQUALS, 0x1234)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x42] = 0x10;
+        core.be[0x10] = 0x12;
+        core.be[0x11] = 0x34;
+        w.arm(core);
+        CHECK(w.step(core) == V::Win);
+    }
+}
+
+void test_arithmetic_sources() {
+    std::string err;
+    RamCore core;
+    Rules r;
+    // minutos * 60 + segundos == 125
+    r.win_conditions = {src(1, ValueType::UINT8, ChainFlag::ADD_SOURCE, CompareOp::MULTIPLY, 60),
+                        cond(2, ValueType::UINT8, CompareOp::EQUALS, 125)};
+    MemoryWatcher w;
+    CHECK(w.compile(r, core, &err));
+    core.le[1] = 2;
+    core.le[2] = 5;
+    w.arm(core);
+    CHECK(w.step(core) == V::Win);
+    // Divisao por zero nao derruba: vira 0.
+    Rules z;
+    z.win_conditions = {src(1, ValueType::UINT8, ChainFlag::ADD_SOURCE, CompareOp::DIVIDE, 0),
+                        cond(2, ValueType::UINT8, CompareOp::EQUALS, 5)};
+    MemoryWatcher wz;
+    CHECK(wz.compile(z, core, &err));
+    wz.arm(core);
+    CHECK(wz.step(core) == V::Win);
+}
+
+void test_add_hits() {
+    std::string err;
+    // C:a=1_C:b=1_c=1.3.  -> 3 hits somando as tres condicoes
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::ADD_HITS),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::ADD_HITS),
+                            cond(3, ValueType::UINT8, CompareOp::EQUALS, 1, 3)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[1] = 1;
+        CHECK(w.step(core) == V::Running);  // 1
+        core.le[1] = 0;
+        core.le[2] = 1;
+        CHECK(w.step(core) == V::Running);  // 2
+        core.le[2] = 0;
+        CHECK(w.step(core) == V::Running);  // nada novo
+        core.le[3] = 1;
+        CHECK(w.step(core) == V::Win);      // 3 (o proprio hit da terminal)
+        w.arm(core);                        // retry zera os contadores
+        core.le[3] = 0;
+        CHECK(w.step(core) == V::Running);
+    }
+    // ADD_HITS com meta propria para de contar na meta (C:a=1.1. conta no maximo 1).
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 1, ChainFlag::ADD_HITS),
+                            cond(3, ValueType::UINT8, CompareOp::EQUALS, 1, 3)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[1] = 1;
+        for (int i = 0; i < 5; ++i) CHECK(w.step(core) == V::Running);
+        core.le[3] = 1;
+        CHECK(w.step(core) == V::Running);  // 1 + 1
+        CHECK(w.step(core) == V::Win);      // 1 + 2
+    }
+    // SUB_HITS desconta; total negativo nao derruba. Os hits da terminal param
+    // na meta (como no rcheevos), entao quem empurra o total aqui e o ADD_HITS.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::ADD_HITS),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::SUB_HITS),
+                            cond(3, ValueType::UINT8, CompareOp::EQUALS, 1, 3)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[2] = 1;
+        CHECK(w.step(core) == V::Running);  // 0 - 1
+        core.le[2] = 0;
+        core.le[1] = 1;
+        CHECK(w.step(core) == V::Running);  // 1 - 1
+        CHECK(w.step(core) == V::Running);  // 2 - 1
+        CHECK(w.step(core) == V::Running);  // 3 - 1
+        CHECK(w.step(core) == V::Win);      // 4 - 1
+    }
+    // AND_NEXT liga so a condicao seguinte: N:x_C:y vale x&&y para o C:.
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {cond(1, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::AND_NEXT),
+                            cond(2, ValueType::UINT8, CompareOp::EQUALS, 1, 0, ChainFlag::ADD_HITS),
+                            cond(3, ValueType::UINT8, CompareOp::EQUALS, 1, 2)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        w.arm(core);
+        core.le[2] = 1;  // y sem x: nao conta
+        CHECK(w.step(core) == V::Running);
+        core.le[1] = 1;  // x e y: conta 1
+        CHECK(w.step(core) == V::Running);
+        core.le[1] = core.le[2] = 0;
+        core.le[3] = 1;  // terminal nao herda o x: 1 + 1 = 2
+        CHECK(w.step(core) == V::Win);
+    }
+    // Ponteiro dentro de ADD_HITS (padrao dos conjuntos de N64).
+    {
+        RamCore core;
+        Rules r;
+        r.win_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                            cond(0x02, ValueType::UINT8, CompareOp::EQUALS, 5, 0, ChainFlag::ADD_HITS),
+                            cond(0x00, ValueType::UINT8, CompareOp::EQUALS, 9, 2)};
+        MemoryWatcher w;
+        CHECK(w.compile(r, core, &err));
+        core.le[0x40] = 0x80;
+        core.le[0x82] = 5;
+        w.arm(core);
+        CHECK(w.step(core) == V::Running);  // 1 hit via ponteiro
+        core.le[0x82] = 0;
+        core.le[0x00] = 9;
+        CHECK(w.step(core) == V::Win);      // 1 + 1
+    }
+}
+
+void test_pointer_compile_errors() {
+    std::string err;
+    RamCore core;
+    MemoryWatcher w;
+    Rules r;
+    Condition with_hits = src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS);
+    with_hits.hits = 2;
+    r.win_conditions = {with_hits, cond(0, ValueType::UINT8, CompareOp::EQUALS, 0)};
+    CHECK(!w.compile(r, core, &err));
+    r.win_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS, CompareOp::EQUALS, 1),
+                        cond(0, ValueType::UINT8, CompareOp::EQUALS, 0)};
+    CHECK(!w.compile(r, core, &err));  // comparacao em ADD_ADDRESS
+    r.win_conditions = {cond(0, ValueType::UINT8, CompareOp::MULTIPLY, 2)};
+    CHECK(!w.compile(r, core, &err));  // aritmetica numa condicao final
+    r.win_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS)};
+    CHECK(!w.compile(r, core, &err));  // ponteiro sem condicao seguinte
+    // Offset fora das regioes e aceito (o endereco final so existe em execucao).
+    r.win_conditions = {src(0x40, ValueType::UINT8, ChainFlag::ADD_ADDRESS),
+                        cond(0x5000, ValueType::UINT8, CompareOp::EQUALS, 0)};
+    CHECK(w.compile(r, core, &err));
+}
+
 } // namespace
 
 int main() {
@@ -296,5 +544,9 @@ int main() {
     test_chains_and_groups();
     test_fail_pause_lock();
     test_compile_errors();
+    test_pointers();
+    test_arithmetic_sources();
+    test_pointer_compile_errors();
+    test_add_hits();
     return finish("memory_watcher");
 }
