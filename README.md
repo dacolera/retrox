@@ -1,0 +1,120 @@
+# retrox
+
+Quest Engine narrativo multi-sistema: em vez de escolher ROMs numa lista, o jogador
+segue **jornadas temáticas**. Cada etapa começa num momento icônico de um jogo (save
+state curado), apresenta contexto em narração e legenda, vigia o objetivo direto na
+RAM do sistema emulado e, na vitória, troca para a próxima etapa, que pode ser de
+outro console.
+
+Projeto open source, para PC (Studio Mode) e PS5 com jailbreak (homebrew). Os cores de
+NES, SNES e N64 vêm do [playtendo](https://github.com/dacolera/playtendo) (Vega, Atlas
+e Pandora), que ainda está em desenvolvimento. Por isso, esta fase entrega a **casca**:
+o motor completo, rodando sobre um Dummy core.
+
+## Estado atual
+
+| Módulo | Situação |
+|---|---|
+| `src/core_abi/iretro_core.hpp` | Contrato `IRetroCore`: ciclo de vida, save state, regiões de memória, leitura e escrita de RAM |
+| `src/cores/dummy` | Core de teste determinístico (chefe, jogador, arma, pontuação) |
+| `src/quest_engine/memory_watcher` | Regras por quadro: 10 operadores, delta/prior, BCD, invert, bits e nibbles, hits, ADD/SUB_SOURCE, AND/OR_NEXT, grupos alternativos, pausa e locks; não aloca no quadro |
+| `src/quest_engine/campaign` | Loader do `campaign.json` com erros que apontam o campo exato |
+| `src/quest_engine/quest_director` | Máquina de estados Preload → Briefing → ActivePlay → InstantRetry → VictoryTransition → Complete, com pré-carga da etapa seguinte |
+| `quest_run` | Runner headless com script de entradas |
+| `tools/ra-campaign-generator` | Busca no RA com cache, parser determinístico de MemAddr e leaderboards, filtro de Code Notes, validação por schema |
+| Vulkan, áudio, Studio Mode, ReplayBaker, LLM, TTS | Fase 2 |
+
+## Build e testes
+
+```sh
+# C++20: GCC 10+, Clang 14+ ou o Zig como toolchain (o mesmo do playtendo)
+CXX=~/.local/bin/zig-c++ cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+./build/quest_run campaigns/pilot_dummy/campaign.json --script tests/data/pilot_dummy.inputs
+
+# Pipeline Python (3.10+)
+cd tools/ra-campaign-generator
+python3.10 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/pytest
+```
+
+## Regras de uma etapa
+
+As regras ficam no bloco `rules` de cada etapa. O formato está em
+[`schema/campaign.schema.json`](schema/campaign.schema.json), que o C++ e o Python seguem.
+
+- `win_conditions`: todas verdadeiras (E). Se houver `win_alt_groups`, pelo menos um grupo inteiro também.
+- `fail_conditions`: qualquer uma verdadeira (OU) reinicia a etapa na hora.
+- `pause_conditions`: qualquer uma verdadeira congela a avaliação no quadro.
+- `memory_locks`: valores reescritos na RAM a cada quadro (restrições de desafio).
+- `time_limit_seconds`: tempo esgotado conta como falha.
+
+Uma condição tem forma curta (`address`, `type`, `op`, `value`) e forma estendida:
+
+- `mod`: `delta` (quadro anterior) ou `prior` (último valor diferente);
+- `bcd` e `invert`;
+- `rhs`: outro endereço do lado direito;
+- `lhs_value`: constante do lado esquerdo;
+- `hits`: precisa ficar verdadeira por N quadros;
+- `flag`: `ADD_SOURCE`, `SUB_SOURCE`, `AND_NEXT` ou `OR_NEXT`.
+
+Falha e vitória no mesmo quadro contam como falha.
+
+## RetroAchievements: o que existe e o que a spec supunha
+
+Verificado em 16/12/2026 na documentação oficial e com requisições reais:
+
+| Necessidade | Onde está | Autenticação |
+|---|---|---|
+| ID do jogo a partir do MD5 | Não existe endpoint direto. `API_GetGameList?i=<console>&h=1` traz os hashes de cada jogo, e o cliente monta o mapa em cache | chave da API Web |
+| Metadados, lista de conquistas, Rich Presence | `API_GetGameExtended` | chave da API Web |
+| Lista de leaderboards | `API_GetGameLeaderboards` (só título e formato, sem lógica) | chave da API Web |
+| **Code Notes** | `dorequest.php?r=codenotes2&g=<id>` | **nenhuma** (confirmado) |
+| **Lógica de conquistas e leaderboards** (MemAddr, STA/CAN/SUB/VAL) | `dorequest.php?r=patch&g=<id>` | **usuário + token** (401 sem login, confirmado) |
+| Lógica pela API Web | O campo `MemAddr` existe no `API_GetGameExtended`, mas o exemplo da doc mostra um hash. O `01_fetch_ra_data.py` informa se veio lógica ou hash | a confirmar com chave real |
+
+Os leaderboards são a fonte mais próxima de uma etapa. O STA marca onde a cena começa (e serve para capturar o save state), o CAN vira falha e o SUB vira vitória.
+
+Conversão (`ra/to_quest.py`):
+
+- **Suportado:**
+  - tamanhos inteiros (8, 16, 24 e 32 bits, LE e BE), bits, nibbles e bitcount;
+  - `d`, `p`, `b`, `~`;
+  - hits;
+  - `A:`, `B:`, `N:`, `O:`;
+  - `R:` vira falha e `P:` vira pausa;
+  - `T:` e alt groups;
+  - constantes como `1=1` e `0=1`.
+- **Viram condição comum, com aviso:** `M:`, `G:` e `Q:`. O progresso é ignorado.
+- **Recusado com erro explícito:** `I:` (ponteiros), `K:`/`{recall}`, `C:`/`D:`, `Z:`, floats, aritmética e endereços fora do mapa ([docs/memory_maps.md](docs/memory_maps.md)).
+
+O MD5 segue a normalização do RA, que difere um pouco da do playtendo: no NES o trainer não é removido, e no SNES o header é detectado por `% 0x2000`. O SHA-1 (`rom_sha1`) segue o playtendo.
+
+```sh
+export RA_API_KEY=...            # retroachievements.org/controlpanel.php
+# opcional, para a lógica completa: export RA_USER=... RA_TOKEN=...
+.venv/bin/python scripts/01_fetch_ra_data.py --rom jogo.sfc --system SNES --code-notes [--patch]
+.venv/bin/python scripts/02_convert_rules.py --bundle cache_ra/games/<id>/bundle.json --achievement <id>
+.venv/bin/python scripts/02_convert_rules.py --system SNES --memaddr '0xH079B=11_0x0F8C=0_d0x0F8C>0'
+```
+
+## Fase 2
+
+1. **Ponte com o playtendo:**
+   - criar a interface opcional `IMemoryMap` (regiões e leitura e escrita de RAM), sem mudar o `ICore`;
+   - escrever um adapter `PlaytendoCoreAdapter : IRetroCore`;
+   - registrar o Vega (NES) primeiro;
+   - usar o `hash_scanner` do playtendo para conferir `rom_sha1` nos consoles reais.
+2. **Studio Mode** (PC):
+   - aplicar os `studio_teleport_hints` via `write_mem8`;
+   - F5 grava o `initial.state` e o `replay.tas`.
+3. **ReplayBaker:** `quest_baker --rebuild-states` reexecuta os replays headless quando o formato de save state de um core muda.
+4. **Overlay Vulkan, mixer de narração com ducking e preload em thread.** A interface `IQuestPresenter` já entrega os eventos.
+5. **Curadoria e narração por LLM e TTS** sobre a saída do `02_convert_rules.py`. A IA não altera endereços nem lógica.
+6. **Universo Sega:** Saturn (Saton), Model 1, 2 e 3 (Keisho), NAOMI e Dreamcast, pelo mesmo `IRetroCore`.
+
+## Licença
+
+BSD 3-Clause, copyright dacolera. Ver [`LICENSE`](LICENSE). `third_party/nlohmann/json.hpp`: MIT (ver `third_party/nlohmann/LICENSE.MIT`).

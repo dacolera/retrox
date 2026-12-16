@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dacolera/retrox/schema/campaign.schema.json",
+  "title": "Campanha do Quest Engine (retrox)",
+  "type": "object",
+  "required": ["campaign_id", "title", "stages"],
+  "additionalProperties": false,
+  "properties": {
+    "campaign_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "author": { "type": "string" },
+    "mode": { "enum": ["SEQUENTIAL", "SHUFFLE"] },
+    "stages": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/stage" } }
+  },
+  "$defs": {
+    "u32": {
+      "oneOf": [
+        { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        { "type": "string", "pattern": "^(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})$" }
+      ]
+    },
+    "system": {
+      "enum": ["DUMMY", "NES", "SNES", "N64", "SEGA_SMS", "SEGA_MD", "SEGA_SATURN", "SEGA_DC",
+               "ARCADE_MODEL1", "ARCADE_MODEL2", "ARCADE_MODEL3", "ARCADE_NAOMI1", "ARCADE_NAOMI2",
+               "ARCADE_ATOMISWAVE"]
+    },
+    "value_type": {
+      "enum": ["UINT8", "UINT16", "UINT16_LE", "UINT16_BE", "UINT24_LE", "UINT24_BE", "UINT32", "UINT32_LE",
+               "UINT32_BE", "BIT0", "BIT1", "BIT2", "BIT3", "BIT4", "BIT5", "BIT6", "BIT7", "LOWER4", "UPPER4",
+               "BITCOUNT"]
+    },
+    "op": {
+      "enum": ["EQUALS", "NOT_EQUALS", "GREATER_THAN", "LESS_THAN", "GREATER_EQ", "LESS_EQ", "CHANGED",
+               "INCREASED", "DECREASED", "BIT_SET"]
+    },
+    "mem_operand": {
+      "type": "object",
+      "required": ["address"],
+      "additionalProperties": false,
+      "properties": {
+        "address": { "$ref": "#/$defs/u32" },
+        "type": { "$ref": "#/$defs/value_type" },
+        "mod": { "enum": ["current", "delta", "prior"] },
+        "bcd": { "type": "boolean" },
+        "invert": { "type": "boolean" }
+      }
+    },
+    "rhs": {
+      "oneOf": [
+        { "type": "object", "required": ["value"], "additionalProperties": false,
+          "properties": { "value": { "$ref": "#/$defs/u32" } } },
+        { "$ref": "#/$defs/mem_operand" }
+      ]
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": { "$ref": "#/$defs/u32" },
+        "lhs_value": { "$ref": "#/$defs/u32" },
+        "type": { "$ref": "#/$defs/value_type" },
+        "mod": { "enum": ["current", "delta", "prior"] },
+        "bcd": { "type": "boolean" },
+        "invert": { "type": "boolean" },
+        "op": { "$ref": "#/$defs/op" },
+        "value": { "$ref": "#/$defs/u32" },
+        "rhs": { "$ref": "#/$defs/rhs" },
+        "flag": { "enum": ["NONE", "ADD_SOURCE", "SUB_SOURCE", "AND_NEXT", "OR_NEXT"] },
+        "hits": { "type": "integer", "minimum": 0 },
+        "desc": { "type": "string" }
+      },
+      "oneOf": [ { "required": ["address"] }, { "required": ["lhs_value"] } ],
+      "not": { "required": ["value", "rhs"] }
+    },
+    "conditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "win_conditions": { "$ref": "#/$defs/conditions" },
+        "win_alt_groups": { "type": "array", "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } },
+        "fail_conditions": { "$ref": "#/$defs/conditions" },
+        "pause_conditions": { "$ref": "#/$defs/conditions" },
+        "memory_locks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["address", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "address": { "$ref": "#/$defs/u32" },
+              "value": { "$ref": "#/$defs/u32" },
+              "type": { "enum": ["UINT8", "UINT16", "UINT16_LE", "UINT16_BE", "UINT24_LE", "UINT24_BE", "UINT32", "UINT32_LE", "UINT32_BE"] },
+              "desc": { "type": "string" }
+            }
+          }
+        },
+        "time_limit_seconds": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "narration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "intro_audio": { "type": "string" },
+        "intro_title": { "type": "string" },
+        "intro_text": { "type": "string" },
+        "victory_audio": { "type": "string" },
+        "victory_text": { "type": "string" },
+        "hint_on_3_deaths": { "type": "string" }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "required": ["stage_id", "system", "rules"],
+      "additionalProperties": false,
+      "properties": {
+        "stage_id": { "type": "string", "minLength": 1 },
+        "system": { "$ref": "#/$defs/system" },
+        "rom_file": { "type": "string" },
+        "rom_sha1": { "type": "string", "pattern": "^[0-9a-fA-F]{40}$" },
+        "save_state_file": { "type": "string" },
+        "replay_backup_file": { "type": "string" },
+        "narration": { "$ref": "#/$defs/narration" },
+        "rules": { "$ref": "#/$defs/rules" },
+        "studio_teleport_hints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["address", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "address": { "$ref": "#/$defs/u32" },
+              "value": { "$ref": "#/$defs/u32" },
+              "desc": { "type": "string" }
+            }
+          }
+        },
+        "ra_source": {
+          "description": "Origem no RetroAchievements (rastreabilidade); o motor ignora.",
+          "type": "object"
+        }
+      }
+    }
+  }
+}

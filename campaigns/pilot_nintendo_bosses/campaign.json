@@ -1,0 +1,65 @@
+{
+  "campaign_id": "pilot_evolution_of_bosses",
+  "title": "A Evolução dos Chefes: Dos 8 aos 64 Bits",
+  "author": "retrox",
+  "mode": "SEQUENTIAL",
+  "stages": [
+    {
+      "stage_id": "nes_megaman2_quickman",
+      "system": "NES",
+      "save_state_file": "states/nes_mm2_quickman.state",
+      "replay_backup_file": "replays/nes_mm2_quickman.tas",
+      "narration": {
+        "intro_audio": "audio/01_quickman_intro.ogg",
+        "intro_title": "1988: A Velocidade Implacável de Quick Man",
+        "intro_text": "Após sobreviver aos lasers mortais da fase, você enfrenta Quick Man sem usar o Flash Stopper. Observe o padrão de saltos e reaja rápido.",
+        "victory_audio": "audio/01_quickman_win.ogg",
+        "hint_on_3_deaths": "Dica: Mantenha-se nos cantos e atire apenas quando ele tocar o chão."
+      },
+      "rules": {
+        "win_conditions": [
+          { "address": "0x00B0", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): HP do Quick Man chegou a zero" }
+        ],
+        "fail_conditions": [
+          { "address": "0x00A8", "type": "UINT8", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): HP do Mega Man chegou a zero" }
+        ],
+        "memory_locks": [
+          { "address": "0x009C", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): energia do Time Stopper" }
+        ],
+        "time_limit_seconds": 90
+      }
+    },
+    {
+      "stage_id": "snes_supermetroid_kraid",
+      "system": "SNES",
+      "save_state_file": "states/snes_sm_kraid.state",
+      "narration": {
+        "intro_audio": "audio/02_kraid_intro.ogg",
+        "intro_title": "1994: O Impacto da Escala no Super Nintendo",
+        "intro_text": "Quando Kraid se ergue ocupando duas telas inteiras de altura, o SNES redefine a escala cinematográfica nos consoles.",
+        "victory_audio": "audio/02_kraid_win.ogg"
+      },
+      "rules": {
+        "win_conditions": [
+          { "address": "0x7E0F8C", "type": "UINT16_LE", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): HP do Kraid" }
+        ],
+        "fail_conditions": [
+          { "address": "0x7E09C2", "type": "UINT16_LE", "op": "EQUALS", "value": 0, "desc": "A CONFIRMAR (endereco do texto da spec): energia da Samus" }
+        ]
+      }
+    },
+    {
+      "stage_id": "n64_placeholder_boss",
+      "system": "N64",
+      "narration": {
+        "intro_title": "Etapa N64 ainda sem jogo escolhido",
+        "intro_text": "Esta etapa sera gerada pelo pipeline do RetroAchievements quando o core Pandora expuser a RDRAM."
+      },
+      "rules": {
+        "win_conditions": [
+          { "address": "0x00000000", "type": "UINT32_BE", "op": "EQUALS", "value": 0, "desc": "PLACEHOLDER: substituir pela regra gerada" }
+        ]
+      }
+    }
+  ]
+}

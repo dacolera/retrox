@@ -1,0 +1,26 @@
+# Entradas da campanha pilot_dummy (so contam durante ACTIVE_PLAY).
+
+# Etapa 1: morre tres vezes parado (o dreno zera o HP em 90 quadros) para
+# mostrar o retry instantaneo e a dica, depois vence com 5 toques em A.
+repeat 3
+90 -
+end
+repeat 5
+1 A
+1 -
+end
+
+# Etapa 2: X nao faz nada (arma travada); 8 toques em A dao 800 pontos.
+1 X
+1 -
+repeat 8
+1 A
+1 -
+end
+
+# Etapa 3: 3 toques em A, sem levar dano; o chefe fica no chao por 2 quadros.
+repeat 3
+1 A
+1 -
+end
+5 -

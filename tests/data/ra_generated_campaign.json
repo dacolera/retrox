@@ -1,0 +1,50 @@
+{
+  "campaign_id": "snes_supermetroid_kraid",
+  "title": "snes_supermetroid_kraid",
+  "author": "ra-campaign-generator",
+  "mode": "SEQUENTIAL",
+  "stages": [
+    {
+      "stage_id": "snes_supermetroid_kraid",
+      "system": "SNES",
+      "rules": {
+        "win_conditions": [
+          {
+            "address": "0x7E079B",
+            "type": "UINT8",
+            "op": "EQUALS",
+            "value": 11,
+            "desc": "RA: 0xH079B=11"
+          },
+          {
+            "address": "0x7E0F8C",
+            "type": "UINT16_LE",
+            "op": "EQUALS",
+            "value": 0,
+            "desc": "RA: 0x0F8C=0"
+          },
+          {
+            "address": "0x7E0F8C",
+            "type": "UINT16_LE",
+            "mod": "delta",
+            "op": "GREATER_THAN",
+            "value": 0,
+            "desc": "RA: d0x0F8C>0"
+          }
+        ],
+        "fail_conditions": [
+          {
+            "address": "0x7E09C2",
+            "type": "UINT16_LE",
+            "op": "EQUALS",
+            "value": 0,
+            "desc": "RA: R:0x09C2=0"
+          }
+        ]
+      },
+      "ra_source": {
+        "mem_addr": "0xH079B=11_0x0F8C=0_d0x0F8C>0_R:0x09C2=0"
+      }
+    }
+  ]
+}
