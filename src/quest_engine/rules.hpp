@@ -4,7 +4,8 @@
 // Uma lista de condicoes e lida em sequencia. Condicoes com flag ADD_SOURCE ou
 // SUB_SOURCE acumulam valor no lado esquerdo da proxima; AND_NEXT e OR_NEXT
 // encadeiam o resultado com a proxima. A primeira condicao sem flag fecha uma
-// "condicao logica" (e e nela que valem os hits).
+// "condicao logica". Hits valem em qualquer condicao que compare, inclusive
+// nos elos AND_NEXT/OR_NEXT (o elo conta os proprios hits antes de encadear).
 //
 // Ponteiros: uma condicao ADD_ADDRESS calcula um valor (com aritmetica opcional,
 // ex.: BITWISE_AND 0x1FFFFFFF) que e somado ao endereco de todos os operandos de
@@ -19,6 +20,11 @@
 // sem meta ignora o acumulador, que segue para a terminal seguinte (igual ao
 // rcheevos). AND_NEXT/OR_NEXT ligam so a condicao seguinte, entao um
 // ADD_HITS quebra a cadeia logica.
+//
+// RESET_NEXT_IF (Z: do RA): quando verdadeira (respeitando os proprios hits),
+// zera os hits da proxima condicao e a torna falsa neste quadro. O efeito
+// atravessa elos AND_NEXT/OR_NEXT e para no primeiro ADD_HITS/SUB_HITS ou na
+// condicao terminal, como no rcheevos. Diferente de fail, nao reinicia a etapa.
 //
 //  - win_conditions:   todas as condicoes logicas verdadeiras (E), e, se houver
 //                      win_alt_groups, pelo menos um grupo alternativo inteiro.
@@ -56,7 +62,8 @@ enum class CompareOp : uint8_t {
 
 inline bool is_arithmetic(CompareOp op) { return op >= CompareOp::MULTIPLY; }
 
-enum class ChainFlag : uint8_t { NONE, ADD_SOURCE, SUB_SOURCE, AND_NEXT, OR_NEXT, ADD_ADDRESS, ADD_HITS, SUB_HITS };
+enum class ChainFlag : uint8_t { NONE, ADD_SOURCE, SUB_SOURCE, AND_NEXT, OR_NEXT, ADD_ADDRESS, ADD_HITS, SUB_HITS,
+                                RESET_NEXT_IF };
 
 enum class OperandKind : uint8_t {
     VALUE,  // constante

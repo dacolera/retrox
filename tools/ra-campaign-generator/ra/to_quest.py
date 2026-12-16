@@ -7,9 +7,10 @@ Regras de rota (por condicao logica = cadeia de A:/B:/I:/C:/D:/N:/O: + condicao 
 Ponteiros (I: AddAddress) viram ADD_ADDRESS; a condicao seguinte usa offsets.
 Aritmetica (*, /, &, ^, %, +, -) vale em A:, B: e I:, como no RA. Comparacao
 em A:/B:/I: e ignorada, como o rcheevos faz com conjuntos antigos.
-C:/D: (AddHits/SubHits) viram ADD_HITS/SUB_HITS.
+C:/D: (AddHits/SubHits) viram ADD_HITS/SUB_HITS; Z: (ResetNextIf) vira
+RESET_NEXT_IF (zera hits da proxima condicao, nao e falha).
 Nao suportado (erro explicito, nada convertido pela metade): K:/{recall},
-Z: (ResetNextIf), floats, aritmetica em condicao final.
+floats, aritmetica em condicao final.
 
 Enderecos (mapa canonico do retrox, docs/memory_maps.md):
   - NES:  RA 0x0000-0x1FFF -> RAM interna 0x0000-0x07FF (espelhos dobrados);
@@ -61,14 +62,13 @@ DELTA_SUGAR = {"!=": "CHANGED", ">": "INCREASED", "<": "DECREASED"}
 # Forma invertida do RA: "d0xH10>0xH10" = o valor anterior era maior = DECREASED.
 DELTA_SUGAR_REVERSED = {"!=": "CHANGED", ">": "DECREASED", "<": "INCREASED"}
 CHAIN_FLAGS = {"A": "ADD_SOURCE", "B": "SUB_SOURCE", "N": "AND_NEXT", "O": "OR_NEXT", "I": "ADD_ADDRESS",
-               "C": "ADD_HITS", "D": "SUB_HITS"}
+               "C": "ADD_HITS", "D": "SUB_HITS", "Z": "RESET_NEXT_IF"}
 SOURCE_OUT = {"ADD_SOURCE", "SUB_SOURCE", "ADD_ADDRESS"}
 ARITH_TO_OP = {"*": "MULTIPLY", "/": "DIVIDE", "&": "BITWISE_AND", "^": "BITWISE_XOR", "%": "MODULO",
                "+": "ADD", "-": "SUBTRACT"}
 WIN_FLAGS = {None, "T", "M", "G", "Q"}
 UNSUPPORTED_FLAGS = {
     "K": "Remember/Recall",
-    "Z": "ResetNextIf",
 }
 
 
@@ -110,15 +110,25 @@ def normalize_address(system: str, address: int, nbytes: int = 1) -> int:
     raise UnsupportedError(f"sistema sem mapa de enderecos: {system}")
 
 
-# Tamanho RA -> (alinhamento exigido, funcao do endereco real, tipo no retrox) no N64.
+# Leituras largas no N64: o RA ve cada palavra de 32 bits invertida, entao uma
+# leitura de n bytes em A (que nao cruze palavra: A % 4 + n <= 4) e, na RDRAM
+# na ordem do console, a leitura de n bytes em (A + n - 1) ^ 3 com a ordem de
+# bytes trocada. Tamanho RA -> (bytes, tipo no retrox).
 _N64_WIDE = {
-    "16bit": ((0, 2), lambda a: a ^ 2, "UINT16_BE"),
-    "16bit_be": ((0, 2), lambda a: a ^ 2, "UINT16_LE"),
-    "24bit": ((0, 1), lambda a: (a + 2) ^ 3, "UINT24_BE"),
-    "24bit_be": ((0, 1), lambda a: (a + 2) ^ 3, "UINT24_LE"),
-    "32bit": ((0,), lambda a: a, "UINT32_BE"),
-    "32bit_be": ((0,), lambda a: a, "UINT32_LE"),
+    "16bit": (2, "UINT16_BE"),
+    "16bit_be": (2, "UINT16_LE"),
+    "24bit": (3, "UINT24_BE"),
+    "24bit_be": (3, "UINT24_LE"),
+    "32bit": (4, "UINT32_BE"),
+    "32bit_be": (4, "UINT32_LE"),
 }
+
+
+def _n64_wide(address: int, size: str, what: str):
+    nbytes, qtype = _N64_WIDE[size]
+    if address % 4 + nbytes > 4:
+        raise UnsupportedError(f"N64: {what} 0x{address:X} com {nbytes} bytes cruza palavra de 32 bits")
+    return (address + nbytes - 1) ^ 3, qtype
 
 
 def map_operand(system: str, address: int, size: str):
@@ -129,10 +139,7 @@ def map_operand(system: str, address: int, size: str):
     if system == "N64" and size in _N64_WIDE:
         if address + nbytes - 1 >= 0x800000:
             raise UnsupportedError(f"N64: endereco RA 0x{address:06X} fora da RDRAM de 8 MB")
-        offsets, real, qtype = _N64_WIDE[size]
-        if address % 4 not in offsets:
-            raise UnsupportedError(f"N64: leitura de {nbytes} bytes em 0x{address:06X} cruza palavra de 32 bits")
-        return real(address), qtype
+        return _n64_wide(address, size, "leitura em")
     return normalize_address(system, address, nbytes), SIZE_TO_TYPE[size]
 
 
@@ -148,10 +155,7 @@ def map_indirect(system: str, offset: int, size: str):
         raise UnsupportedError(f"tamanho de memoria nao suportado: {size}")
     if system == "N64":
         if size in _N64_WIDE:
-            offsets, real, qtype = _N64_WIDE[size]
-            if offset % 4 not in offsets:
-                raise UnsupportedError(f"N64: offset de ponteiro 0x{offset:X} desalinhado para {size}")
-            return real(offset), qtype
+            return _n64_wide(offset, size, "offset de ponteiro")
         return offset ^ 3, SIZE_TO_TYPE[size]
     if system == "SNES":
         return 0x7E0000 + offset, SIZE_TO_TYPE[size]  # ponteiros do RA sao relativos a WRAM
@@ -216,8 +220,8 @@ def convert_condition(system: str, c: Condition, flag_out: Optional[str], indire
         out["lhs_value"] = _const(c.lhs)
 
     if source:
-        if not c.lhs.is_mem:
-            raise UnsupportedError(f"AddSource/SubSource/AddAddress de constante nao suportado ('{c.text}')")
+        if not c.lhs.is_mem and flag_out == "ADD_ADDRESS":
+            raise UnsupportedError(f"AddAddress de constante nao faz sentido ('{c.text}')")
         # Comparacao aqui e resto de conjunto antigo: o rcheevos a descarta
         # (rc_condition.c, "legacy achievements"), e o conversor tambem.
         if c.op is not None and c.is_arithmetic:

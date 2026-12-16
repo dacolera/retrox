@@ -65,6 +65,10 @@ bool is_source(ChainFlag f) {
 
 bool is_hit_adder(ChainFlag f) { return f == ChainFlag::ADD_HITS || f == ChainFlag::SUB_HITS; }
 
+// Toda condicao que compara conta hits, inclusive elos AND_NEXT/OR_NEXT
+// (rcheevos: N:a.1. fica verdadeira para sempre depois do primeiro hit).
+bool has_own_hits(ChainFlag f) { return !is_source(f); }
+
 std::string hex(uint32_t v) {
     char buf[16];
     std::snprintf(buf, sizeof buf, "0x%X", v);
@@ -160,13 +164,9 @@ bool MemoryWatcher::compile_list(const std::vector<Condition>& in, const IRetroC
         } else if (!compile_operand(c.rhs, core, indirect, cc.rhs, at, error)) {
             return false;
         }
-        if ((c.flag == ChainFlag::AND_NEXT || c.flag == ChainFlag::OR_NEXT) && c.hits) {
-            if (error) *error = at + ": hits so valem na condicao que fecha a cadeia";
-            return false;
-        }
         accumulating = false;
         indirect = false;
-        if (c.flag == ChainFlag::NONE || is_hit_adder(c.flag)) {
+        if (has_own_hits(c.flag)) {
             cc.hit_index = static_cast<int>(hit_counts_.size());
             hit_counts_.push_back(0);
         }
@@ -317,8 +317,12 @@ void MemoryWatcher::apply_locks(IRetroCore& core) {
 }
 
 void MemoryWatcher::eval_list(const List& list, std::vector<uint8_t>& results) {
-    int64_t accum = 0;
+    // Como no rcheevos (rc_memref.c): a soma de ADD_SOURCE/SUB_SOURCE e um
+    // inteiro de 32 bits sem sinal, com volta, e a comparacao tambem e sem
+    // sinal. Ex.: B:131 seguido de 0xH0a1c<=1 so vale para 131 e 132.
+    uint32_t accum = 0;
     int64_t added_hits = 0;  // acumulador de ADD_HITS/SUB_HITS
+    bool reset_next = false; // um RESET_NEXT_IF disparou e ainda nao foi consumido
     bool have_chain = false;
     bool chain_value = false;
     ChainFlag chain_mode = ChainFlag::NONE;
@@ -333,55 +337,67 @@ void MemoryWatcher::eval_list(const List& list, std::vector<uint8_t>& results) {
             accum -= source_value(c);
             continue;
         }
-        const int64_t left = accum + operand_value(c.lhs);
+        const uint32_t left = accum + operand_value(c.lhs);
         accum = 0;
         bool r = false;
         switch (c.op) {
-        case CompareOp::EQUALS: r = left == static_cast<int64_t>(operand_value(c.rhs)); break;
-        case CompareOp::NOT_EQUALS: r = left != static_cast<int64_t>(operand_value(c.rhs)); break;
-        case CompareOp::GREATER_THAN: r = left > static_cast<int64_t>(operand_value(c.rhs)); break;
-        case CompareOp::LESS_THAN: r = left < static_cast<int64_t>(operand_value(c.rhs)); break;
-        case CompareOp::GREATER_EQ: r = left >= static_cast<int64_t>(operand_value(c.rhs)); break;
-        case CompareOp::LESS_EQ: r = left <= static_cast<int64_t>(operand_value(c.rhs)); break;
-        case CompareOp::BIT_SET: r = (static_cast<uint64_t>(left) & operand_value(c.rhs)) != 0; break;
+        case CompareOp::EQUALS: r = left == operand_value(c.rhs); break;
+        case CompareOp::NOT_EQUALS: r = left != operand_value(c.rhs); break;
+        case CompareOp::GREATER_THAN: r = left > operand_value(c.rhs); break;
+        case CompareOp::LESS_THAN: r = left < operand_value(c.rhs); break;
+        case CompareOp::GREATER_EQ: r = left >= operand_value(c.rhs); break;
+        case CompareOp::LESS_EQ: r = left <= operand_value(c.rhs); break;
+        case CompareOp::BIT_SET: r = (left & operand_value(c.rhs)) != 0; break;
         case CompareOp::CHANGED:
         case CompareOp::INCREASED:
         case CompareOp::DECREASED: {
             CompiledOperand prev = c.lhs;
             prev.kind = OperandKind::DELTA;
-            const int64_t before = operand_value(prev);
+            const uint32_t before = operand_value(prev);
             r = c.op == CompareOp::CHANGED ? left != before : c.op == CompareOp::INCREASED ? left > before : left < before;
             break;
         }
         default: break;  // NONE e aritmeticos sao recusados no compile
         }
-        if (have_chain) r = chain_mode == ChainFlag::AND_NEXT ? (chain_value && r) : (chain_value || r);
+        // Ordem do rcheevos: ResetNextIf pendente zera e derruba a condicao
+        // (sem aplicar a cadeia); senao aplica AND_NEXT/OR_NEXT e conta hits.
+        uint32_t* n = c.hit_index >= 0 ? &hit_counts_[static_cast<size_t>(c.hit_index)] : nullptr;
+        if (reset_next) {
+            if (n) *n = 0;
+            r = false;
+        } else {
+            if (have_chain) r = chain_mode == ChainFlag::AND_NEXT ? (chain_value && r) : (chain_value || r);
+            // Hits: sem meta conta sempre; com meta conta ate a meta, e a
+            // condicao vale enquanto a meta estiver atingida.
+            if (n && c.hits) {
+                if (r && *n < c.hits) ++*n;
+                r = *n >= c.hits;
+            } else if (n && r && *n != UINT32_MAX) {
+                ++*n;
+            }
+        }
+        have_chain = false;
         if (c.flag == ChainFlag::AND_NEXT || c.flag == ChainFlag::OR_NEXT) {
             have_chain = true;
             chain_value = r;
             chain_mode = c.flag;
+            continue;  // o reset pendente segue para a proxima condicao
+        }
+        if (c.flag == ChainFlag::RESET_NEXT_IF) {
+            reset_next = r;
             continue;
         }
-        have_chain = false;
-        // Contagem de hits (rcheevos): sem meta conta sempre; com meta conta
-        // ate a meta, e a condicao vale enquanto a meta estiver atingida.
-        uint32_t& n = hit_counts_[static_cast<size_t>(c.hit_index)];
-        if (c.hits) {
-            if (r && n < c.hits) ++n;
-            r = n >= c.hits;
-        } else if (r && n != UINT32_MAX) {
-            ++n;
-        }
+        reset_next = false;
         if (c.flag == ChainFlag::ADD_HITS) {
-            added_hits += n;
+            added_hits += *n;
             continue;
         }
         if (c.flag == ChainFlag::SUB_HITS) {
-            added_hits -= n;
+            added_hits -= *n;
             continue;
         }
         if (c.hits && added_hits != 0) {
-            const int64_t total = static_cast<int64_t>(n) + added_hits;
+            const int64_t total = static_cast<int64_t>(*n) + added_hits;
             r = total >= static_cast<int64_t>(c.hits);
             added_hits = 0;
         }
