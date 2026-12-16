@@ -11,7 +11,14 @@ Enderecos (mapa canonico do retrox, docs/memory_maps.md):
   - NES:  RA 0x0000-0x1FFF -> RAM interna 0x0000-0x07FF (espelhos dobrados);
           RA 0x6000-0x7FFF -> SRAM do cartucho no mesmo endereco.
   - SNES: RA 0x000000-0x01FFFF -> WRAM 0x7E0000-0x7FFFFF. SRAM (0x020000+) ainda nao.
-  - N64:  RA 0x000000-0x7FFFFF -> RDRAM no mesmo offset (bytes na ordem do console).
+  - N64:  o RA enxerga a RDRAM em palavras de 32 bits little-endian (como o
+          mupen64plus guarda): o byte RA A e o byte real A ^ 3. O retrox usa a
+          RDRAM na ordem do console (big-endian), entao cada leitura e
+          traduzida: 8 bits em A -> A ^ 3; 16 bits LE em A par -> UINT16_BE em
+          A ^ 2; 32 bits LE em A alinhado -> UINT32_BE em A; os prefixos BE do
+          RA trocam para LE. Leitura desalinhada que cruza palavra e recusada.
+          Conferido com as Code Notes do Super Mario 64 (nivel, HP, moedas e
+          estrelas batem com os simbolos conhecidos).
 """
 from __future__ import annotations
 
@@ -86,12 +93,40 @@ def normalize_address(system: str, address: int, nbytes: int = 1) -> int:
             return 0x7E0000 + address
         raise UnsupportedError(f"SNES: endereco RA 0x{address:06X} nao e WRAM (SRAM e extras ainda nao mapeados)")
     if system == "N64":
-        if end < 0x800000:
-            return address
-        raise UnsupportedError(f"N64: endereco RA 0x{address:06X} fora da RDRAM de 8 MB")
+        if end >= 0x800000:
+            raise UnsupportedError(f"N64: endereco RA 0x{address:06X} fora da RDRAM de 8 MB")
+        if nbytes != 1:
+            raise UnsupportedError("N64: use map_operand para leituras de mais de 1 byte")
+        return address ^ 3
     if system == "DUMMY":
         return address
     raise UnsupportedError(f"sistema sem mapa de enderecos: {system}")
+
+
+# Tamanho RA -> (alinhamento exigido, funcao do endereco real, tipo no retrox) no N64.
+_N64_WIDE = {
+    "16bit": ((0, 2), lambda a: a ^ 2, "UINT16_BE"),
+    "16bit_be": ((0, 2), lambda a: a ^ 2, "UINT16_LE"),
+    "24bit": ((0, 1), lambda a: (a + 2) ^ 3, "UINT24_BE"),
+    "24bit_be": ((0, 1), lambda a: (a + 2) ^ 3, "UINT24_LE"),
+    "32bit": ((0,), lambda a: a, "UINT32_BE"),
+    "32bit_be": ((0,), lambda a: a, "UINT32_LE"),
+}
+
+
+def map_operand(system: str, address: int, size: str):
+    """(endereco RA, tamanho RA) -> (endereco logico, tipo do campaign.json)."""
+    if size not in SIZE_TO_TYPE:
+        raise UnsupportedError(f"tamanho de memoria nao suportado: {size}")
+    nbytes = SIZE_BYTES.get(size, 1)
+    if system == "N64" and size in _N64_WIDE:
+        if address + nbytes - 1 >= 0x800000:
+            raise UnsupportedError(f"N64: endereco RA 0x{address:06X} fora da RDRAM de 8 MB")
+        offsets, real, qtype = _N64_WIDE[size]
+        if address % 4 not in offsets:
+            raise UnsupportedError(f"N64: leitura de {nbytes} bytes em 0x{address:06X} cruza palavra de 32 bits")
+        return real(address), qtype
+    return normalize_address(system, address, nbytes), SIZE_TO_TYPE[size]
 
 
 def format_address(system: str, address: int) -> str:
@@ -101,10 +136,8 @@ def format_address(system: str, address: int) -> str:
 def _mem_fields(system: str, op: Operand) -> Dict:
     if op.is_float_mem:
         raise UnsupportedError(f"leitura float ({op.size}) nao suportada")
-    if op.size not in SIZE_TO_TYPE:
-        raise UnsupportedError(f"tamanho de memoria nao suportado: {op.size}")
-    nbytes = SIZE_BYTES.get(op.size, 1)
-    out = {"address": format_address(system, normalize_address(system, op.address, nbytes)), "type": SIZE_TO_TYPE[op.size]}
+    address, qtype = map_operand(system, op.address, op.size)
+    out = {"address": format_address(system, address), "type": qtype}
     if op.modifier == "delta":
         out["mod"] = "delta"
     elif op.modifier == "prior":
@@ -222,6 +255,7 @@ def trigger_to_rules(system: str, trig: Trigger) -> Conversion:
                 continue  # constante verdadeira (ex.: 1=1) nao acrescenta nada
             converted = _convert_unit(system, chain)
             if flag == "R":
+                warnings.append("ResetIf virou falha; confira se e morte/dano ou so protecao do RA: " + chain[-1].text)
                 fail.extend(converted)
             elif flag == "P":
                 if is_alt:

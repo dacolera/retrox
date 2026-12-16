@@ -97,6 +97,16 @@ Achados do teste com a API real (Super Metroid):
 - **Code Notes:** 165 notas, das quais 55 parecem fase, sala ou chefe.
 - **Tamanho nas notas:** a comunidade escreve tanto `[16-bit] Room ID` quanto `16bit - Current Energy`, e o filtro reconhece as duas formas.
 - **Sala na spec:** o `0x079B` (Room ID) é de 16 bits segundo as notas, mas o exemplo da spec lia esse endereço com `0xH`, de 8 bits. Por isso a lógica precisa vir do `r=patch` e não ser reescrita à mão.
+- **Cobertura do conversor com dados reais** (via `--patch`, em 16/12/2026):
+
+  | Jogo | Conquistas | Leaderboards | Principal motivo de recusa |
+  |---|---|---|---|
+  | Super Metroid (SNES) | 70/79 | 6/6 | ResetNextIf e aritmética |
+  | Mega Man 2 (NES) | 104/105 | sem leaderboards | só ResetIf |
+  | Super Mario 64 (N64) | 117/166 | 8/8 | 31 com ponteiros (`I:`) e 16 com AddSource com operador |
+
+  Os ponteiros são o próximo item da DSL, porque o N64 depende deles.
+- **ResetIf nem sempre é morte.** No Super Metroid, por exemplo, há proteções do RA contra reset (`0x0000 = 0x5555`). O conversor avisa sempre que um ResetIf vira falha, para a curadoria conferir.
 
 ```sh
 export RA_API_KEY=...            # retroachievements.org/controlpanel.php
