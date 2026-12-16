@@ -108,6 +108,24 @@ void test_capture_and_reload() {
     CHECK(msg.find("nao reproduz") != std::string::npos);
     CHECK(fs::last_write_time(dir / "states/chefe.state") == before);
 
+    // Voltar no tempo corta o replay no mesmo ponto: o estado continua
+    // reproduzivel e o F5 aceita.
+    other.power_on();
+    for (int i = 0; i < 100; ++i) other.frame(press(i % 3 ? 0 : BTN_A));
+    other.poke(dummy::addr::kRoom, 3);
+    for (int i = 0; i < 25; ++i) other.frame(press(BTN_B));
+    CHECK_EQ(other.frames(), 125u);
+    CHECK(other.rewind());
+    CHECK_EQ(other.frames(), 120u);
+    CHECK(other.rewind());
+    CHECK_EQ(other.frames(), 90u);  // antes do poke
+    CHECK(other.core().read_mem8(dummy::addr::kRoom) != 3);
+    for (int i = 0; i < 7; ++i) other.frame(press(BTN_A));
+    CHECK(other.save_stage(&msg));
+    while (other.rewind()) {}
+    CHECK_EQ(other.frames(), 0u);  // ate o power-on, e nao passa dele
+    CHECK(!other.rewind());
+
     // Power-on zera o replay.
     other.power_on();
     CHECK_EQ(other.frames(), 0u);

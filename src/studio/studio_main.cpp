@@ -15,6 +15,7 @@
 //   A / S          Y / X             Q / W        L / R
 //   Enter          Start             Backspace    Select
 //   Espaco         pausa             N            avanca 1 quadro (em pausa)
+//   R (segurar)    volta no tempo (gatilho esquerdo no controle)
 //   Tab (segurar)  acelera 4x        F1           aplica os teleport hints
 //   F5             salva a etapa (estado + replay, conferidos bit a bit)
 //   F9             carrega a etapa salva            F6  liga as regras aqui
@@ -100,9 +101,19 @@ struct Pad {
         return b & released_seen;
     }
 
+    // Gatilho esquerdo: voltar no tempo (mesma regra de "visto solto").
+    bool trigger_seen_released = false;
+    bool rewind_held() {
+        if (!handle) return false;
+        const Sint16 t = SDL_GameControllerGetAxis(handle, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+        if (t < 8000) trigger_seen_released = true;
+        return trigger_seen_released && t > 16000;
+    }
+
     void open(int index) {
         handle = SDL_GameControllerOpen(index);
         released_seen = 0;
+        trigger_seen_released = false;
         if (handle) std::printf("controle: %s\n", SDL_GameControllerName(handle));
     }
 };
@@ -234,6 +245,7 @@ int main(int argc, char** argv) {
     std::printf("%s\n", status.c_str());
     std::string printed;
     bool quit = false;
+    uint64_t loop = 0;
     while (!quit) {
         bool step_one = false;
         SDL_Event ev;
@@ -267,7 +279,11 @@ int main(int argc, char** argv) {
         InputFrame input;
         input.port[0].buttons = keyboard_buttons(SDL_GetKeyboardState(nullptr)) | pad.buttons();
         const bool turbo = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
-        if (step_one) {
+        const bool rewinding = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_R] || pad.rewind_held();
+        ++loop;
+        if (rewinding) {
+            if (loop % 3 == 0) status = session.rewind() ? "voltando no tempo" : "inicio do historico";
+        } else if (step_one) {
             session.step(input);
         } else {
             for (int i = 0; i < (turbo ? 4 : 1); ++i) session.frame(input);
@@ -281,7 +297,7 @@ int main(int argc, char** argv) {
         SDL_RenderCopy(renderer, texture, nullptr, nullptr);
         SDL_RenderPresent(renderer);
 
-        if (audio_dev && !session.paused() && !turbo) {
+        if (audio_dev && !session.paused() && !turbo && !rewinding) {
             const auto samples = session.core().get_audio_samples();
             if (SDL_GetQueuedAudioSize(audio_dev) < 48000)  // no maximo ~0,25 s na fila
                 SDL_QueueAudio(audio_dev, samples.data(), static_cast<Uint32>(samples.size_bytes()));

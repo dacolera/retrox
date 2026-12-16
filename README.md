@@ -67,6 +67,8 @@ O `quest_studio` é a janela onde se captura o ponto de partida de cada etapa:
 1. Joga-se do power-on até o ponto de partida. Os teleportes da etapa (`studio_teleport_hints`, com F1) encurtam o caminho, e entram no replay como `poke`.
 2. Com F5, o Studio refaz o replay num core novo e só grava se o resultado for idêntico, bit a bit, ao estado ao vivo. Um estado que não se reproduz nunca chega à campanha.
 
+Errou ou morreu no caminho? Segure R (ou o gatilho L2) para voltar no tempo, até 10 minutos. O trecho desfeito sai do replay, então o estado continua reproduzível.
+
 O título da janela mostra o quadro e o estado das regras da etapa. Ligadas com F6, elas indicam se o ponto escolhido já conta como vitória ou falha.
 
 ```sh
@@ -84,6 +86,7 @@ cmake --build build-studio --target quest_studio
 | Tab (segurar) | Acelera 4x | F1 | Aplica os teleportes |
 | F5 / F9 | Salva / carrega a etapa | F6 | Liga as regras neste quadro |
 | F8 | Volta ao power-on | Esc | Sai |
+| R (segurar) | Volta no tempo (L2 no controle) | | |
 
 Com `--load`, o Studio abre já no ponto salvo da etapa (como o F9), para continuar uma captura. O replay salvo pode ser um atalho escrito à mão, com `poke`, e o `quest_baker` gera o estado dele. A janela abre centralizada na tela principal. Com `--fill 50`, a altura ocupa 50% da tela, mantendo a proporção da imagem; `--display N` escolhe outra tela.
 
