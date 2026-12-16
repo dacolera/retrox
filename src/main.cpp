@@ -17,6 +17,9 @@
 #include <vector>
 
 #include "cores/dummy/dummy_core.hpp"
+#ifdef RETROX_WITH_PLAYTENDO
+#include "cores/playtendo/playtendo_core.hpp"
+#endif
 #include "quest_engine/quest_director.hpp"
 
 using namespace retrox;
@@ -177,6 +180,9 @@ int main(int argc, char** argv) {
 
     CoreRegistry registry;
     registry.add(SystemType::DUMMY, [] { return std::make_unique<dummy::DummyCore>(); });
+#ifdef RETROX_WITH_PLAYTENDO
+    bridge::register_playtendo_cores(registry);
+#endif
     FileContentProvider content;
     uint64_t frame = 0;
     ConsolePresenter presenter(frame);

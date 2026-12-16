@@ -8,8 +8,8 @@ outro console.
 
 Projeto open source, para PC (Studio Mode) e PS5 com jailbreak (homebrew). Os cores de
 NES, SNES e N64 vêm do [playtendo](https://github.com/dacolera/playtendo) (Vega, Atlas
-e Pandora), que ainda está em desenvolvimento. Por isso, esta fase entrega a **casca**:
-o motor completo, rodando sobre um Dummy core.
+e Pandora), que ainda está em desenvolvimento. O motor completo roda sobre um Dummy core
+e, quando o playtendo está disponível, sobre o Vega (NES) de verdade.
 
 ## Estado atual
 
@@ -17,7 +17,8 @@ o motor completo, rodando sobre um Dummy core.
 |---|---|
 | `src/core_abi/iretro_core.hpp` | Contrato `IRetroCore`: ciclo de vida, save state, regiões de memória, leitura e escrita de RAM |
 | `src/cores/dummy` | Core de teste determinístico (chefe, jogador, arma, pontuação) |
-| `src/quest_engine/memory_watcher` | Regras por quadro: 10 operadores, delta/prior, BCD, invert, bits e nibbles, hits, ADD/SUB_SOURCE, AND/OR_NEXT, grupos alternativos, pausa e locks; não aloca no quadro |
+| `src/cores/playtendo` | Ponte para os cores do playtendo: adapter `ICore` → `IRetroCore`, RAM pela extensão `IMemoryMap` e `rom_sha1` pelo `hash_scanner`. Hoje: Vega (NES) |
+| `src/quest_engine/memory_watcher` | Regras por quadro com a semântica do rcheevos: comparações, delta/prior, BCD, invert, bits e nibbles, hits, fontes com aritmética, ponteiros, AddHits/SubHits, ResetNextIf, AND/OR_NEXT, grupos alternativos, pausa e locks; não aloca no quadro |
 | `src/quest_engine/campaign` | Loader do `campaign.json` com erros que apontam o campo exato |
 | `src/quest_engine/quest_director` | Máquina de estados Preload → Briefing → ActivePlay → InstantRetry → VictoryTransition → Complete, com pré-carga da etapa seguinte |
 | `quest_run` | Runner headless com script de entradas |
@@ -27,7 +28,9 @@ o motor completo, rodando sobre um Dummy core.
 ## Build e testes
 
 ```sh
-# C++20: GCC 10+, Clang 14+ ou o Zig como toolchain (o mesmo do playtendo)
+# C++20: GCC 10+, Clang 14+ ou o Zig como toolchain (o mesmo do playtendo).
+# Com o playtendo em ../playtendo, os cores reais entram sozinhos; em outro
+# lugar, -DRETROX_PLAYTENDO_DIR=/caminho. Sem ele, só o Dummy core.
 CXX=~/.local/bin/zig-c++ cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
@@ -156,11 +159,7 @@ A campanha [`campaigns/pilot_nintendo_bosses`](campaigns/pilot_nintendo_bosses) 
 
 ## Fase 2
 
-1. **Ponte com o playtendo:**
-   - criar a interface opcional `IMemoryMap` (regiões e leitura e escrita de RAM), sem mudar o `ICore`;
-   - escrever um adapter `PlaytendoCoreAdapter : IRetroCore`;
-   - registrar o Vega (NES) primeiro;
-   - usar o `hash_scanner` do playtendo para conferir `rom_sha1` nos consoles reais.
+1. **Ponte com o playtendo:** pronta para o Vega (NES). A extensão `IMemoryMap` está no playtendo, sem mudar o `ICore`. Atlas (SNES) e Pandora (N64) entram registrando o core em `create_playtendo_core` quando existirem.
 2. **Studio Mode** (PC):
    - aplicar os `studio_teleport_hints` via `write_mem8`;
    - F5 grava o `initial.state` e o `replay.tas`.
