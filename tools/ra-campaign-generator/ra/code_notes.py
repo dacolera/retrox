@@ -13,7 +13,8 @@ from typing import Dict, Iterable, List, Union
 LOCATION_WORDS = re.compile(
     r"\b(stage|level|room|area|world|map|scene|zone|act|round|fase|sala|mundo|boss|chefe)\b", re.IGNORECASE
 )
-SIZE_TAG = re.compile(r"\[\s*(8|16|24|32)[\s-]*bit", re.IGNORECASE)
+# "[16-bit]", "[16 bit]", "16bit - ...", "(32-bit)": o tamanho vem da primeira linha.
+SIZE_TAG = re.compile(r"(?<![0-9a-z])(8|16|24|32)[\s-]*bits?\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ def parse_notes(raw: Union[Dict, List]) -> List[CodeNote]:
             address = int(str(item.get("Address")), 16)
         except ValueError:
             continue
-        m = SIZE_TAG.search(text)
+        m = SIZE_TAG.search(text.splitlines()[0])
         size = int(m.group(1)) // 8 if m else 1
         notes.append(CodeNote(address=address, note=text, size=size))
     notes.sort(key=lambda n: n.address)
