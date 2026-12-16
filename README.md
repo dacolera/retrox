@@ -117,4 +117,4 @@ export RA_API_KEY=...            # retroachievements.org/controlpanel.php
 
 ## Licença
 
-Código do retrox: a definir. `third_party/nlohmann/json.hpp`: MIT (ver `third_party/nlohmann/LICENSE.MIT`).
+BSD 3-Clause, copyright dacolera. Ver [`LICENSE`](LICENSE). `third_party/nlohmann/json.hpp`: MIT (ver `third_party/nlohmann/LICENSE.MIT`).
