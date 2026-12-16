@@ -85,7 +85,7 @@ cmake --build build-studio --target quest_studio
 | F5 / F9 | Salva / carrega a etapa | F6 | Liga as regras neste quadro |
 | F8 | Volta ao power-on | Esc | Sai |
 
-A janela abre centralizada na tela principal. Com `--fill 50`, a altura ocupa 50% da tela, mantendo a proporção da imagem; `--display N` escolhe outra tela.
+Com `--load`, o Studio abre já no ponto salvo da etapa (como o F9), para continuar uma captura. O replay salvo pode ser um atalho escrito à mão, com `poke`, e o `quest_baker` gera o estado dele. A janela abre centralizada na tela principal. Com `--fill 50`, a altura ocupa 50% da tela, mantendo a proporção da imagem; `--display N` escolhe outra tela.
 
 Detalhes do controle e do áudio:
 

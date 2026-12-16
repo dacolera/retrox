@@ -6,6 +6,8 @@
 //   --fill PCT: a altura da janela ocupa PCT% da tela (proporcao mantida);
 //               sem ele, a imagem do core vezes --scale.
 //   --display N: tela onde a janela abre centralizada (padrao 0, a principal).
+//   --load: abre ja carregado no estado + replay salvos da etapa (como F9),
+//           para continuar a captura de onde parou.
 //                   [--pad N|none]
 //
 // Controles (teclado; controle de videogame tambem funciona):
@@ -37,7 +39,7 @@ namespace {
 
 int usage() {
     std::fprintf(stderr, "uso: quest_studio <campaign.json> --stage ID [--rom-dir DIR]... [--scale N] [--fill PCT]\n"
-                         "                    [--display N] [--pad N|none]\n");
+                         "                    [--display N] [--pad N|none] [--load]\n");
     return 64;
 }
 
@@ -112,6 +114,7 @@ int main(int argc, char** argv) {
     std::string campaign_path, stage_id;
     int scale = 3;
     int fill = 0, display = 0;
+    bool load_saved = false;
     std::string pad_choice;  // vazio: primeiro controle reconhecido
     RomLibrary library;
     library.set_cache_file(default_rom_cache_file());
@@ -127,6 +130,8 @@ int main(int argc, char** argv) {
             else if (arg == "--fill") fill = std::clamp(std::atoi(v.c_str()), 10, 100);
             else if (arg == "--display") display = std::max(0, std::atoi(v.c_str()));
             else scale = std::max(1, std::atoi(v.c_str()));
+        } else if (arg == "--load") {
+            load_saved = true;
         } else if (!arg.empty() && arg[0] != '-' && campaign_path.empty()) {
             campaign_path = arg;
         } else {
@@ -222,6 +227,11 @@ int main(int argc, char** argv) {
     const Uint64 ticks_per_frame = static_cast<Uint64>(static_cast<double>(SDL_GetPerformanceFrequency()) / fps);
     Uint64 next = SDL_GetPerformanceCounter();
     std::string status = "F5 salva a etapa, F1 aplica os teleportes";
+    if (load_saved && !session.load_stage(&status)) {
+        std::fprintf(stderr, "erro: --load: %s\n", status.c_str());
+        return 1;
+    }
+    std::printf("%s\n", status.c_str());
     std::string printed;
     bool quit = false;
     while (!quit) {
