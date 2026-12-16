@@ -1,0 +1,14 @@
+{
+  "campaign_id": "baker_test",
+  "title": "Baker",
+  "mode": "SEQUENTIAL",
+  "stages": [{
+    "stage_id": "dummy_replay",
+    "system": "DUMMY",
+    "rom_file": "../../../campaigns/pilot_dummy/content/stage1.dummy",
+    "rom_sha1": "d7d5fe504e9704fefe4051fee1c104dff3de0543",
+    "save_state_file": "dummy_replay.state",
+    "narration": {"intro_title": "t", "intro_text": "t", "victory_text": "t"},
+    "rules": {"win_conditions": [{"address": "0x0010", "type": "UINT8", "op": "EQUALS", "value": 0}]}
+  }]
+}
