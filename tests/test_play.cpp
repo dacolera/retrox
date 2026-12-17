@@ -92,6 +92,19 @@ void test_presenter_follows_campaign() {
     CHECK(!broken.start(bad));
     CHECK(q.panel().kind == play::PanelKind::Error);
     CHECK(q.panel().body.find("SNES") != std::string::npos);
+    CHECK(q.panel().body.find("Você venceu") == std::string::npos);  // nada vencido ainda
+
+    // Erro depois de uma vitoria: o cartao lembra o que ja foi vencido.
+    play::PlayPresenter r;
+    QuestDirector later(reg, content, r);
+    Campaign second_broken = c;
+    second_broken.stages[1].system = SystemType::SNES;
+    CHECK(later.start(second_broken));
+    later.skip_briefing();
+    for (int i = 0; i < 400 && later.phase() != Phase::Error; ++i) later.tick(press(i % 2 ? BTN_A : 0));
+    CHECK(later.phase() == Phase::Error);
+    CHECK(r.panel().body.find("Você venceu") != std::string::npos);
+    CHECK(r.panel().body.find(c.stages[0].narration.intro_title) != std::string::npos);
 }
 
 } // namespace
