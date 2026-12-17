@@ -105,6 +105,9 @@ private:
     std::vector<size_t> order_;
     size_t position_ = 0;
     std::unique_ptr<Prepared> current_, next_;
+    // Falha ao pre-carregar a proxima etapa: guardada e so levantada quando
+    // a campanha chega nela, para nao derrubar a etapa que esta em jogo.
+    std::string next_error_;
     Phase phase_ = Phase::Idle;
     bool skip_requested_ = false;
     uint32_t prev_buttons_ = 0;

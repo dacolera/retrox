@@ -198,9 +198,9 @@ void QuestDirector::begin_briefing() {
     presenter_.on_briefing(*current_stage(), position_, order_.size());
     // Pre-carrega a proxima etapa enquanto a narracao toca.
     next_.reset();
+    next_error_.clear();
     if (position_ + 1 < order_.size()) {
-        std::string err;
-        if (!prepare(order_[position_ + 1], next_, &err)) raise_error(err);
+        if (!prepare(order_[position_ + 1], next_, &next_error_)) next_.reset();
     }
 }
 
@@ -232,6 +232,10 @@ void QuestDirector::advance() {
     if (position_ + 1 >= order_.size()) {
         set_phase(Phase::Complete);
         presenter_.on_complete(campaign_);
+        return;
+    }
+    if (!next_) {
+        raise_error(next_error_);
         return;
     }
     const Stage& from = *current_stage();

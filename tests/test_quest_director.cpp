@@ -182,7 +182,15 @@ void test_shuffle_and_errors() {
         QuestDirector d(reg, content, rec);
         Campaign c = pilot();
         c.stages[1].rules.win_conditions[0].lhs.address = 0x9000;  // fora da RAM; falha no preload da proxima
-        d.start(c);
+        // A etapa atual joga normalmente: o erro da proxima so aparece quando
+        // a campanha chega nela.
+        CHECK(d.start(c));
+        CHECK(d.phase() == Phase::Briefing);
+        d.skip_briefing();
+        d.tick(press(0));
+        CHECK(d.phase() == Phase::ActivePlay);
+        tap_a_until_change(d, 10);
+        CHECK_EQ(rec.count("win:dummy_boss_basico"), 1u);
         CHECK(d.phase() == Phase::Error);
         CHECK(d.error().find("dummy_desafio_puro") != std::string::npos);
     }
