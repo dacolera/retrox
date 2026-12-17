@@ -11,7 +11,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(RETROX_BUILD_TESTS "Compila os testes de host" ON)
 # Studio Mode (janela SDL2). Usa o SDL2 do sistema se houver; senao baixa e
 # compila o SDL2 fixado abaixo (precisa de rede na primeira configuracao).
-option(RETROX_BUILD_STUDIO "Compila o quest_studio (SDL2)" OFF)
+option(RETROX_BUILD_STUDIO "Compila as janelas SDL2: quest_studio e quest_play" OFF)
 # Cores reais vem do playtendo (github.com/dacolera/playtendo). Vazio: usa
 # ../playtendo se existir; sem ele, so o Dummy core e compilado.
 set(RETROX_PLAYTENDO_DIR "" CACHE PATH "Checkout do playtendo (cores NES/SNES/N64)")
@@ -88,6 +88,10 @@ target_link_libraries(quest_run PRIVATE retrox_app)
 add_library(retrox_studio STATIC src/studio/studio_session.cpp)
 target_link_libraries(retrox_studio PUBLIC retrox_app)
 
+# Janela de jogo: texto e apresentacao sem SDL, testados headless.
+add_library(retrox_play STATIC src/play/text.cpp src/play/play_presenter.cpp)
+target_link_libraries(retrox_play PUBLIC retrox_app)
+
 if(RETROX_BUILD_STUDIO)
   find_package(SDL2 CONFIG QUIET)
   if(TARGET SDL2::SDL2)
@@ -111,6 +115,8 @@ if(RETROX_BUILD_STUDIO)
   endif()
   add_executable(quest_studio src/studio/studio_main.cpp)
   target_link_libraries(quest_studio PRIVATE retrox_studio ${RETROX_SDL2_TARGET})
+  add_executable(quest_play src/play/play_main.cpp)
+  target_link_libraries(quest_play PRIVATE retrox_play ${RETROX_SDL2_TARGET})
 endif()
 
 # ---------------------------------------------------------------- reconstrucao de save states
@@ -120,9 +126,9 @@ target_link_libraries(quest_baker PRIVATE retrox_app)
 # ---------------------------------------------------------------- testes
 if(RETROX_BUILD_TESTS)
   enable_testing()
-  foreach(t memory_watcher campaign quest_director rom_library studio_session)
+  foreach(t memory_watcher campaign quest_director rom_library studio_session play)
     add_executable(test_${t} tests/test_${t}.cpp)
-    target_link_libraries(test_${t} PRIVATE retrox_quest retrox_dummy retrox_studio)
+    target_link_libraries(test_${t} PRIVATE retrox_quest retrox_dummy retrox_studio retrox_play)
     target_compile_definitions(test_${t} PRIVATE RETROX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
