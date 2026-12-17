@@ -164,6 +164,7 @@ int main(int argc, char** argv) {
     std::vector<Texture> toast_tex;
     Texture hud_tex, pause_tex;
     std::string hud_text;
+    bool hud_dirty = true;
     uint64_t revision = ~0ull;
     int layout_w = 0, layout_h = 0;
     bool quit = false, paused = false;
@@ -262,12 +263,14 @@ int main(int argc, char** argv) {
             revision = presenter.revision();
             layout_w = out_w;
             layout_h = out_h;
-            hud_text.clear();
+            hud_dirty = true;
         }
         const std::string hud = director.phase() == Phase::ActivePlay ? play::hud_line(director) : std::string();
-        if (hud != hud_text) {
+        // Fora do jogo o HUD some: texto vazio da textura vazia.
+        if (hud_dirty || hud != hud_text) {
             hud_tex = make_text(renderer, hud, out_w, kWhite, false);
             hud_text = hud;
+            hud_dirty = false;
         }
 
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);

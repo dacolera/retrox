@@ -67,7 +67,18 @@ void PlayPresenter::on_complete(const Campaign& campaign) {
 }
 
 void PlayPresenter::on_error(const std::string& message) {
-    panel_ = {PanelKind::Error, "Não dá para continuar", "Etapa indisponível", message, "Esc para sair"};
+    // O que ja foi vencido continua valendo: aparece antes do motivo.
+    std::string body;
+    if (!results_.empty()) {
+        body = "Você venceu:\n";
+        for (const auto& r : results_) {
+            body += r.title + ": " + format_time(r.frames, r.fps) + ", " + std::to_string(r.deaths) +
+                    (r.deaths == 1 ? " falha\n" : " falhas\n");
+        }
+        body += "\n";
+    }
+    body += "A próxima etapa não pode rodar nesta versão:\n" + message;
+    panel_ = {PanelKind::Error, "Fim por enquanto", "Etapa indisponível", body, "Esc para sair"};
     toasts_.clear();
     ++revision_;
 }
