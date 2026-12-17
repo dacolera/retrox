@@ -24,6 +24,7 @@ e, quando o playtendo está disponível, sobre o Vega (NES) de verdade.
 | `quest_run` | Runner headless com script de entradas; acha as ROMs por `rom_sha1` com `--rom-dir` |
 | `quest_baker` | Refaz os save states a partir dos replays (`--verify` confere bit a bit) e calcula o `rom_sha1` de uma ROM (`--hash`) |
 | `src/quest_engine/rom_library` | Biblioteca de ROMs: pastas do usuário, ROMs soltas ou em `.zip`, com cache em disco |
+| `quest_play` | Janela de jogo (SDL2): joga a campanha com briefing, contador de falhas e tempo, reinício instantâneo, dicas, vitória e resumo final |
 | `quest_studio` | Studio Mode no PC (SDL2): joga a etapa, aplica os teleportes e grava o save state e o replay, conferidos bit a bit |
 | `tools/ra-campaign-generator` | Busca no RA com cache, parser determinístico de MemAddr e leaderboards, filtro de Code Notes, validação por schema |
 | Vulkan, mixer de narração, LLM, TTS | Fase 2 |
@@ -59,6 +60,24 @@ O repositório guarda só os replays (`states/*.replay`). Um save state carrega 
 ./build/quest_baker campanha.json --rom-dir /caminho/das/roms --verify
 
 ```
+
+### Jogar uma campanha
+
+A `quest_play` joga a campanha inteira numa janela, etapa por etapa:
+
+1. **Briefing:** um cartão com o título e a narração da etapa. A ou Enter começa.
+2. **Jogo:** no topo aparecem a etapa, as falhas e o tempo que resta. Uma falha recomeça a etapa na hora, do ponto de partida, e depois de 3 falhas aparece a dica da etapa.
+3. **Vitória e resumo:** a vitória mostra o texto da etapa e o tempo gasto, e no fim vem o resumo da campanha.
+
+Uma etapa que não pode rodar, por falta de core ou de ROM, mostra o motivo quando a campanha chega nela. As etapas anteriores continuam jogáveis.
+
+```sh
+cmake --build build-studio --target quest_play
+./build-studio/quest_play campaigns/pilot_nintendo_bosses/campaign.json \
+    --rom-dir /caminho/das/roms --fill 50
+```
+
+Os controles são os mesmos do Studio. P pausa e Esc sai.
 
 ### Studio Mode
 
@@ -230,3 +249,5 @@ A campanha [`campaigns/pilot_nintendo_bosses`](campaigns/pilot_nintendo_bosses) 
 ## Licença
 
 BSD 3-Clause, copyright dacolera. Ver [`LICENSE`](LICENSE). `third_party/nlohmann/json.hpp`: MIT (ver `third_party/nlohmann/LICENSE.MIT`).
+
+A fonte das janelas (`src/play/font_data.hpp`, gerada por `tools/font/gen_font.py`) é derivada da DejaVu Sans, sob a licença Bitstream Vera: veja `third_party/retrox_font/LICENSE`.
