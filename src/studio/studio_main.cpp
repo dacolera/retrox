@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
                 session.replay_path().string().c_str());
 
     SDL_SetMainReady();
+    app::configure_sdl_hints();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "erro: SDL_Init: %s\n", SDL_GetError());
         return 1;

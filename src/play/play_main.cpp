@@ -6,7 +6,7 @@
 //                 [--scale N] [--pad N|none] [--seed N]
 //
 // Controles: os mesmos do quest_studio (setas, Z/X, Enter = Start...).
-// No briefing, A ou Enter comeca a etapa. P pausa, Esc sai.
+// No briefing, qualquer botao (ou Enter) comeca a etapa. P pausa, Esc sai.
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 
@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
     director.start(campaign);  // em erro, o presenter ja mostra o cartao de erro
 
     SDL_SetMainReady();
+    app::configure_sdl_hints();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "erro: SDL_Init: %s\n", SDL_GetError());
         return 1;
@@ -183,7 +184,9 @@ int main(int argc, char** argv) {
         input.port[0].buttons = app::keyboard_buttons(SDL_GetKeyboardState(nullptr)) | pad.buttons();
         const uint32_t pressed = input.port[0].buttons & ~prev_buttons;
         prev_buttons = input.port[0].buttons;
-        if (director.phase() == Phase::Briefing && (pressed & BTN_START)) director.skip_briefing();
+        // No briefing, qualquer botao de acao comeca. O botao segurado nao vaza
+        // para o jogo (o director so solta depois de soltar).
+        if (director.phase() == Phase::Briefing && (pressed & app::kActionButtons)) director.skip_briefing();
 
         IRetroCore* core = director.core();
         const double fps = core ? core->av_info().fps : 60.0;
