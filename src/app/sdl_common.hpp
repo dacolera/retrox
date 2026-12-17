@@ -10,6 +10,13 @@
 
 namespace retrox::app {
 
+// Antes do SDL_Init. O controle continua valendo com a janela fora de foco
+// (na TV, o foco costuma ficar no terminal ou em outra tela).
+inline void configure_sdl_hints() { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); }
+
+// Botoes de acao (sem o direcional): no briefing, qualquer um comeca.
+constexpr uint32_t kActionButtons = BTN_A | BTN_B | BTN_X | BTN_Y | BTN_L | BTN_R | BTN_START | BTN_SELECT;
+
 inline uint32_t keyboard_buttons(const Uint8* k) {
     uint32_t b = 0;
     if (k[SDL_SCANCODE_UP]) b |= BTN_UP;

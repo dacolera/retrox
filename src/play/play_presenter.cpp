@@ -31,7 +31,7 @@ void PlayPresenter::on_briefing(const Stage& stage, size_t position, size_t tota
               "Etapa " + std::to_string(position + 1) + " de " + std::to_string(total),
               stage.narration.intro_title.empty() ? stage.stage_id : stage.narration.intro_title,
               stage.narration.intro_text,
-              "A ou Enter para começar"};
+              "Aperte qualquer botão para começar"};
     toasts_.clear();
     ++revision_;
 }

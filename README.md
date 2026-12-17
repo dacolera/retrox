@@ -65,7 +65,7 @@ O repositório guarda só os replays (`states/*.replay`). Um save state carrega 
 
 A `quest_play` joga a campanha inteira numa janela, etapa por etapa:
 
-1. **Briefing:** um cartão com o título e a narração da etapa. A ou Enter começa.
+1. **Briefing:** um cartão com o título e a narração da etapa. Qualquer botão do controle, ou Enter, começa.
 2. **Jogo:** no topo aparecem a etapa, as falhas e o tempo que resta. Uma falha recomeça a etapa na hora, do ponto de partida, e depois de 3 falhas aparece a dica da etapa.
 3. **Vitória e resumo:** a vitória mostra o texto da etapa e o tempo gasto, e no fim vem o resumo da campanha.
 
@@ -77,7 +77,7 @@ cmake --build build-studio --target quest_play
     --rom-dir /caminho/das/roms --fill 50
 ```
 
-Os controles são os mesmos do Studio. P pausa e Esc sai.
+Os controles são os mesmos do Studio. P pausa e Esc sai. No controle, os botões seguem a posição do controle do Super Nintendo, como nos emuladores: o A do NES (no Mega Man, pular) é o botão da direita, e o B (atirar) é o de baixo. O controle funciona mesmo com a janela fora de foco.
 
 ### Studio Mode
 
